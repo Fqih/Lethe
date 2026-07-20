@@ -1,42 +1,34 @@
 # Lethe
 
-**Selective memory for AI agents.**
+Most agent memory systems keep every interaction forever, and the index just
+bloats with noise over time. Lethe scores memories by importance, decays the
+ones that don't get used, reinforces the ones that do, and prunes the rest.
+The index stays small and retrieval stays fast even after weeks of continuous
+use.
 
-Most agent memory systems keep every interaction forever, and the
-index bloats with noise. Lethe scores memories by importance,
-decays unused ones over time, reinforces retrieved ones, and prunes
-the rest. The result is a memory layer that **stays small, stays
-fast, and remembers what actually matters**.
+![Benchmark chart: store size and recall over a 30-day simulated agent session](benchmark/comparison_chart.png)
 
-![Benchmark chart: store size and recall over a 30-day simulated
-agent session](benchmark/comparison_chart.png)
-
-> Even at a *smaller* index than where Lethe naturally settles,
-> a fixed-capacity FIFO baseline forgets **2.5× as many durable
-> facts** as Lethe (53% vs 21% false-forget rate), while Lethe
-> holds retrieval recall within 1.4% of an unbounded naive baseline.
-> See [benchmark/RESULTS.md](benchmark/RESULTS.md) for the full
-> numbers and methodology.
-
----
+Even at a smaller index than where Lethe naturally settles, a fixed-capacity
+FIFO baseline (evict oldest when full) forgets 2.5x as many durable facts as
+Lethe does — 53% vs 21% false-forget rate — while Lethe keeps retrieval recall
+within about 1.4% of an unbounded "store everything" baseline. Full numbers
+and methodology in [benchmark/RESULTS.md](benchmark/RESULTS.md).
 
 ## Quickstart
 
 ```bash
-git clone https://github.com/your-fork/lethe.git
+git clone https://github.com/Fqih/lethe.git
 cd lethe
 pip install -e ".[benchmark]"
 python examples/phase1_quickstart.py
 ```
 
-Then in Python:
-
 ```python
 from lethe import MemoryStore, DecayConfig
 
 store = MemoryStore(
-    backend="sqlite",                   # durable across restarts
-    decay_config=DecayConfig(),         # all tunables in one place
+    backend="sqlite",             # durable across restarts
+    decay_config=DecayConfig(),   # every tunable lives here
 )
 store.remember("client's fiscal year ends in March", session_id="s1", tags=["fact"])
 results = store.recall("when does fiscal year end?", k=5)
@@ -44,84 +36,70 @@ for item in results:
     print(item.content, "— score:", round(item.importance_score, 3))
 ```
 
-That's it. No external API calls. No model downloads. Works with
-the bundled hash-based fake embedder out of the box; swap in any
-object with an `embed(text) -> list[float]` method to use a real
-embedding model.
-
----
+No external API calls, no model downloads — this runs out of the box with a
+bundled hash-based fake embedder. Swap in a real embedding model by passing
+anything with an `embed(text) -> list[float]` method.
 
 ## The problem
 
-Vector-store-backed agent memory today follows the same pattern:
-embed everything, dump it into a vector store, retrieve top-k by
-similarity. Two failure modes show up the moment an agent runs for
-weeks instead of minutes:
+Vector-store-backed agent memory today mostly follows one pattern: embed
+everything, dump it in a vector store, retrieve top-k by similarity. Run it
+for weeks instead of minutes and two things go wrong. The index grows
+forever, so old and superseded facts start competing with current ones during
+search. And there's no notion of importance — "it's raining today" and "the
+client's fiscal year ends in March" get stored identically, with no way to
+tell them apart later.
 
-1. **Unbounded growth.** Every interaction adds a vector. Old,
-   irrelevant, and superseded facts compete with current ones during
-   similarity search, degrading retrieval quality.
-2. **No notion of importance.** "It's raining today" and "the
-   client's fiscal year ends in March" are stored identically. There
-   is no mechanism to tell them apart over time.
+Lethe treats forgetting as a feature, not a missing one.
 
-Humans don't remember by keeping everything — we remember by
-**forgetting selectively**. Lethe applies that idea to agent
-memory.
+## How it works
 
----
+Every memory gets an initial score on capture, based on recency, source type,
+and any explicit feedback. Retrieving a memory reinforces it — bumps the
+score, increments the access count, refreshes last-accessed time. Left alone,
+scores decay on an exponential half-life. A daily consolidation pass promotes
+short-term memories that earned their keep into long-term storage, demotes
+long-term memories that didn't, merges near-duplicates, and prunes anything
+that's decayed past the cold-storage grace period.
 
-## What Lethe does
+Every deletion gets written to an append-only Forget Log — the score, age,
+and last-access time it had at the moment it was removed. Silent data loss is
+the thing this is meant to avoid; forgetting should be something you can
+inspect after the fact, not something that just happens.
 
-- **Score** every memory on capture (recency × source × feedback).
-- **Reinforce** every memory on retrieval (access count +
-  similarity-scaled score bump + `last_accessed` refresh).
-- **Decay** scores over time using an exponential half-life
-  (`score(t) = score_0 · bonus · e^(-λΔt)`).
-- **Consolidate** daily: promote short-term → long-term, demote
-  long-term → cold, dedupe near-duplicates, prune cold items past
-  a grace period.
-- **Log every deletion** to an append-only ForgetLog with score,
-  age, and last-access at the moment of deletion. Silent data loss
-  is the failure mode; the log makes forgetting auditable.
+All the tunable constants — half-life, thresholds, weights, grace period —
+live in one `DecayConfig` object. Nothing is hardcoded elsewhere.
 
-Every tunable lives on a single `DecayConfig` object — half-life,
-thresholds, weights, grace period. No magic numbers in `store.py`.
+## Benchmark: 30 simulated days, three policies
 
----
+Averaged over 3 random seeds ([full numbers here](benchmark/RESULTS.md)):
 
-## Benchmark (30 simulated days, three policies)
+| Metric                 | Lethe          | Naive (store everything) | FIFO (cap 100) |
+| ---------------------- | -------------- | ------------------------ | -------------- |
+| Final store size       | 143 ± 2        | 184 ± 1                  | 100 (cap)      |
+| Held-out recall @ 1    | 0.789 ± 0.016  | 0.800 ± 0.000            | 0.467 ± 0.072  |
+| Held-out recall @ 5    | 0.932 ± 0.024  | 0.907 ± 0.029            | 0.708 ± 0.052  |
+| False-forget rate      | 0.211 ± 0.016  | 0.200 ± 0.000            | 0.533 ± 0.072  |
+| Mean retrieval latency | 1.88 ± 0.08 ms | 2.17 ± 0.06 ms           | 1.65 ± 0.01 ms |
 
-Headline numbers from
-[benchmark/RESULTS.md](benchmark/RESULTS.md), averaged over 3 seeds:
+The comparison worth paying attention to is Lethe against FIFO. The FIFO cap
+here is set deliberately below where Lethe settles on its own (100 vs 143) —
+otherwise FIFO never evicts anything and the comparison is meaningless. Even
+at that smaller size, FIFO loses more than twice as many durable facts as
+Lethe does. "Drop the oldest thing" sounds like a reasonable policy until you
+realize age has nothing to do with importance.
 
-| Metric                 | Lethe            | Naive            | FIFO 100          |
-| ---------------------- | ---------------- | ---------------- | ----------------- |
-| Final store size       | 143 ± 2          | 184 ± 1          | **100** (cap)     |
-| Held-out recall @ 1    | 0.789 ± 0.016    | 0.800 ± 0.000    | 0.467 ± 0.072     |
-| Held-out recall @ 5    | **0.932 ± 0.024**| 0.907 ± 0.029    | 0.708 ± 0.052     |
-| False-forget rate      | 0.211 ± 0.016    | 0.200 ± 0.000    | 0.533 ± 0.072     |
-| Mean retrieval latency | **1.88 ± 0.08** ms| 2.17 ± 0.06 ms  | 1.65 ± 0.01 ms    |
-
-The interesting contrast is **Lethe vs FIFO 100**. The FIFO cap
-is deliberately set *below* where Lethe naturally settles (100
-vs 143), so we can see what a "fixed-size, drop-oldest" policy
-loses. Even at a *smaller* index, FIFO forgets **2.5× more
-durable facts** than Lethe. The cap is not chosen to flatter
-Lethe — it is chosen to make FIFO actually do something.
+One caveat worth stating plainly: these numbers come from a synthetic
+benchmark using a lightweight hash-based embedder for deterministic testing,
+not a production embedding model. The relative ordering between the three
+approaches is the part I'd stand behind; treat the absolute numbers as
+directional.
 
 Run it yourself:
 
 ```bash
 python benchmark/run_benchmark.py --seeds 3 --fifo-max 100
 ```
-
-Outputs `benchmark/comparison_chart.png` and prints the comparison
-table + stability report to stdout. All metrics are stable across
-seeds (coefficient of variation < 16% on every metric, well below
-the 20% instability threshold).
-
----
 
 ## Architecture
 
@@ -131,45 +109,34 @@ capture → score → [reinforce | decay] → consolidate → retrieve → forge
                   └────────── reinforcement ──────────────┘
 ```
 
-- **`MemoryStore`** is the orchestration layer. It owns the
-  backend, the decay config, the embedder, the clock, and the
-  ForgetLog.
-- **`DecayConfig`** is the single source of truth for tunable
-  behavior (half-life, thresholds, weights, grace period,
-  dedup threshold).
-- **`StorageBackend`** is a small ABC (`put`, `get`, `delete`,
-  `list_all`, `count`). Two impls ship: `InMemoryBackend` (default,
-  fast, lost on restart) and `SQLiteBackend` (durable, single-file).
-- **`Embedder`** is a `Protocol` with one default impl
-  (`HashFakeEmbedder`, dependency-free, deterministic). Plug in a
-  sentence-transformer or hosted embedding API by passing any
-  object with an `embed(text) -> list[float]` method.
-- **`ForgetLog`** is an ABC with two impls: `InMemoryForgetLog`
-  (default) and `SQLiteForgetLog` (durable).
+`MemoryStore` orchestrates everything — the backend, the decay config, the
+embedder, the clock, and the Forget Log. `DecayConfig` is the single source
+of truth for tunable behavior. `StorageBackend` is a small interface with two
+implementations: `InMemoryBackend` for speed and tests, `SQLiteBackend` for
+anything that needs to survive a restart. `Embedder` is a protocol with one
+default (`HashFakeEmbedder`, dependency-free and deterministic) — plug in a
+real embedding model the same way. `ForgetLog` follows the same in-memory /
+SQLite pattern.
 
-See [DESIGN.md](DESIGN.md) for the full design rationale, the
-decay math, the lifecycle rules, and the repository structure.
+Full design rationale, the decay math, and the lifecycle rules are in
+[DESIGN.md](DESIGN.md).
 
----
+## A longer demo
 
-## A longer narrative demo
-
-For a story-form walk-through of the 30-day session — watching
-each agent's store grow, decay, and evict day by day — run:
+For a day-by-day walkthrough of the 30-day session — watching memory grow,
+decay, and get pruned as it happens:
 
 ```bash
 python examples/long_running_agent_demo.py
 ```
 
-This pauses between key days so you can read what happened. Pass
-`--no-pause` to run it end-to-end without the interactive prompts.
+Pauses at a few key days so there's time to read what happened. Add
+`--no-pause` to run it straight through.
 
----
+## Using it with LangGraph
 
-## Using Lethe with LangGraph
-
-`lethe.integrations.langgraph_adapter.LetheMemoryNode` is a thin
-reference integration:
+`lethe.integrations.langgraph_adapter.LetheMemoryNode` wraps a `MemoryStore`
+as plain callables shaped for LangGraph nodes:
 
 ```python
 from lethe import MemoryStore, DecayConfig
@@ -178,46 +145,39 @@ from lethe.integrations.langgraph_adapter import LetheMemoryNode
 store = MemoryStore(decay_config=DecayConfig())
 memory = LetheMemoryNode(store, k=5)
 
-# In your LangGraph graph:
-# graph.add_node("recall",  memory.recall)               # before the LLM
-# graph.add_node("remember", memory.remember)            # after the LLM
-# graph.add_node("both",     memory.remember_and_recall) # or one-shot
+# graph.add_node("recall", memory.recall)
+# graph.add_node("remember", memory.remember)
 ```
 
-LangGraph is not a dependency of core — the adapter is just plain
-callables that happen to fit the LangGraph `(state) -> state`
-shape. Install LangGraph separately if you want it; otherwise
-ignore this section.
+LangGraph isn't a dependency of the core library — this is just a reference
+integration. Ignore it if you're not using LangGraph.
 
----
-
-## Testing and development
+## Tests
 
 ```bash
 pip install -e ".[dev,benchmark]"
-pytest                      # 199 tests, ~0.3s
+pytest
 ```
 
-The test suite covers: capture, scoring, decay math, retrieval
-reinforcement, consolidation (promote / demote / dedup), the
-ForgetLog zero-gaps invariant, cross-backend parity (in-memory vs
-SQLite), and the LangGraph adapter.
+Covers capture, scoring, decay math, retrieval reinforcement, consolidation
+(promotion, demotion, dedup), the Forget Log's zero-gaps invariant, parity
+between the in-memory and SQLite backends, and the LangGraph adapter.
 
----
+## What this isn't
 
-## What's not here
+There's no real LLM call anywhere in the core library — embedding goes
+through whatever `Embedder` you pass in, and the demo/benchmark default to
+the bundled fake so everything runs offline. The default backends (a dict,
+SQLite) are fine for thousands of items; past that you'd want a real vector
+index like FAISS or Chroma, wrapped as a `StorageBackend`. And it's a
+library, not a service — there's no GUI here.
 
-- **No real LLM calls.** Embedding is delegated to whatever
-  `Embedder` you pass; the demo and benchmark use the bundled
-  hash-based fake so they run with zero network dependencies.
-- **No real vector DB.** The default backends (in-memory dict,
-  SQLite) work for thousands of items. For tens of thousands,
-  you'll want a real vector index (FAISS, Chroma) — wrap it as a
-  `StorageBackend` and the rest of Lethe doesn't change.
-- **No GUI.** This is a library, not a service.
+## Status
 
----
+Early and still rough in places. Built to explore what selective memory could
+look like for long-running agents, not a hardened production library yet.
+Issues and PRs welcome.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).
