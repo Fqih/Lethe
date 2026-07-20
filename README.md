@@ -10,17 +10,16 @@ use.
 
 Even at a smaller index than where Lethe naturally settles, a fixed-capacity
 FIFO baseline (evict oldest when full) forgets 2.5x as many durable facts as
-Lethe does — 53% vs 21% false-forget rate — while Lethe keeps retrieval recall
+Lethe does: 53% vs 21% false-forget rate while Lethe keeps retrieval recall
 within about 1.4% of an unbounded "store everything" baseline. Full numbers
 and methodology in [benchmark/RESULTS.md](benchmark/RESULTS.md).
 
 ## Quickstart
 
+Install Lethe directly from PyPI:
+
 ```bash
-git clone https://github.com/Fqih/lethe.git
-cd lethe
-pip install -e ".[benchmark]"
-python examples/phase1_quickstart.py
+pip install lethe-agent
 ```
 
 ```python
@@ -33,10 +32,10 @@ store = MemoryStore(
 store.remember("client's fiscal year ends in March", session_id="s1", tags=["fact"])
 results = store.recall("when does fiscal year end?", k=5)
 for item in results:
-    print(item.content, "— score:", round(item.importance_score, 3))
+    print(item.content, "score:", round(item.importance_score, 3))
 ```
 
-No external API calls, no model downloads — this runs out of the box with a
+No external API calls, no model downloads: this runs out of the box with a
 bundled hash-based fake embedder. Swap in a real embedding model by passing
 anything with an `embed(text) -> list[float]` method.
 
@@ -46,7 +45,7 @@ Vector-store-backed agent memory today mostly follows one pattern: embed
 everything, dump it in a vector store, retrieve top-k by similarity. Run it
 for weeks instead of minutes and two things go wrong. The index grows
 forever, so old and superseded facts start competing with current ones during
-search. And there's no notion of importance — "it's raining today" and "the
+search. And there's no notion of importance: "it's raining today" and "the
 client's fiscal year ends in March" get stored identically, with no way to
 tell them apart later.
 
@@ -55,19 +54,19 @@ Lethe treats forgetting as a feature, not a missing one.
 ## How it works
 
 Every memory gets an initial score on capture, based on recency, source type,
-and any explicit feedback. Retrieving a memory reinforces it — bumps the
+and any explicit feedback. Retrieving a memory reinforces it: bumps the
 score, increments the access count, refreshes last-accessed time. Left alone,
 scores decay on an exponential half-life. A daily consolidation pass promotes
 short-term memories that earned their keep into long-term storage, demotes
 long-term memories that didn't, merges near-duplicates, and prunes anything
 that's decayed past the cold-storage grace period.
 
-Every deletion gets written to an append-only Forget Log — the score, age,
+Every deletion gets written to an append-only Forget Log: the score, age,
 and last-access time it had at the moment it was removed. Silent data loss is
 the thing this is meant to avoid; forgetting should be something you can
 inspect after the fact, not something that just happens.
 
-All the tunable constants — half-life, thresholds, weights, grace period —
+All the tunable constants: half-life, thresholds, weights, grace period,
 live in one `DecayConfig` object. Nothing is hardcoded elsewhere.
 
 ## Benchmark: 30 simulated days, three policies
@@ -83,7 +82,7 @@ Averaged over 3 random seeds ([full numbers here](benchmark/RESULTS.md)):
 | Mean retrieval latency | 1.88 ± 0.08 ms | 2.17 ± 0.06 ms           | 1.65 ± 0.01 ms |
 
 The comparison worth paying attention to is Lethe against FIFO. The FIFO cap
-here is set deliberately below where Lethe settles on its own (100 vs 143) —
+here is set deliberately below where Lethe settles on its own (100 vs 143):
 otherwise FIFO never evicts anything and the comparison is meaningless. Even
 at that smaller size, FIFO loses more than twice as many durable facts as
 Lethe does. "Drop the oldest thing" sounds like a reasonable policy until you
@@ -109,12 +108,12 @@ capture → score → [reinforce | decay] → consolidate → retrieve → forge
                   └────────── reinforcement ──────────────┘
 ```
 
-`MemoryStore` orchestrates everything — the backend, the decay config, the
+`MemoryStore` orchestrates everything: the backend, the decay config, the
 embedder, the clock, and the Forget Log. `DecayConfig` is the single source
 of truth for tunable behavior. `StorageBackend` is a small interface with two
 implementations: `InMemoryBackend` for speed and tests, `SQLiteBackend` for
 anything that needs to survive a restart. `Embedder` is a protocol with one
-default (`HashFakeEmbedder`, dependency-free and deterministic) — plug in a
+default (`HashFakeEmbedder`, dependency-free and deterministic): plug in a
 real embedding model the same way. `ForgetLog` follows the same in-memory /
 SQLite pattern.
 
@@ -123,7 +122,7 @@ Full design rationale, the decay math, and the lifecycle rules are in
 
 ## A longer demo
 
-For a day-by-day walkthrough of the 30-day session — watching memory grow,
+For a day-by-day walkthrough of the 30-day session, watching memory grow,
 decay, and get pruned as it happens:
 
 ```bash
@@ -149,12 +148,16 @@ memory = LetheMemoryNode(store, k=5)
 # graph.add_node("remember", memory.remember)
 ```
 
-LangGraph isn't a dependency of the core library — this is just a reference
+LangGraph isn't a dependency of the core library: this is just a reference
 integration. Ignore it if you're not using LangGraph.
 
 ## Tests
 
+Clone the repository to run the complete test and benchmark suites:
+
 ```bash
+git clone https://github.com/Fqih/lethe.git
+cd lethe
 pip install -e ".[dev,benchmark]"
 pytest
 ```
@@ -165,12 +168,12 @@ between the in-memory and SQLite backends, and the LangGraph adapter.
 
 ## What this isn't
 
-There's no real LLM call anywhere in the core library — embedding goes
+There's no real LLM call anywhere in the core library: embedding goes
 through whatever `Embedder` you pass in, and the demo/benchmark default to
 the bundled fake so everything runs offline. The default backends (a dict,
 SQLite) are fine for thousands of items; past that you'd want a real vector
 index like FAISS or Chroma, wrapped as a `StorageBackend`. And it's a
-library, not a service — there's no GUI here.
+library, not a service: there's no GUI here.
 
 ## Status
 
@@ -180,4 +183,4 @@ Issues and PRs welcome.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT: see [LICENSE](LICENSE).
