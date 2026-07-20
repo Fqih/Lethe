@@ -35,15 +35,11 @@ dev = [
     "pytest-cov>=4.0",
 ]
 embeddings = [
-    # Optional, real-world embedding models. NOT required for tests or the
-    # default hash-based fake embedder. Install on demand:
-    #   pip install "lethe-agent[embeddings-sentence-transformers]"
 ]
 benchmark = [
     "matplotlib>=3.7",
 ]
 langgraph = [
-    # Optional adapter. Not a dependency of core.
 ]
 
 [tool.setuptools.packages.find]
