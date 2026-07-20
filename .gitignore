@@ -216,3 +216,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+# Claude Code local settings (machine-specific, not for sharing)
+.claude/
+
+# Not covered by the template above
+.DS_Store

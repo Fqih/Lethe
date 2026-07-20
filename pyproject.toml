@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lethe"
+version = "0.1.0"
+description = "Selective memory layer for AI agents: importance-scored, self-decaying, pluggable."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Fqih" }]
+keywords = ["memory", "agents", "ai", "decay", "rag"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=4.0",
+]
+embeddings = [
+    # Optional, real-world embedding models. NOT required for tests or the
+    # default hash-based fake embedder. Install on demand:
+    #   pip install "lethe[embeddings-sentence-transformers]"
+]
+benchmark = [
+    "matplotlib>=3.7",
+]
+langgraph = [
+    # Optional adapter. Not a dependency of core.
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["lethe*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    "error",
+]
