@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-import pytest
 
 from lethe.memory_item import MemoryItem
 from lethe.retention.fifo import FIFOPolicy
@@ -32,18 +31,26 @@ def _item(
 
 # ---------- Hooks ----------
 
+
 def test_on_capture_is_noop():
-    FIFOPolicy().on_capture(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+    FIFOPolicy().on_capture(
+        _item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)
+    )
 
 
 def test_on_access_is_noop():
-    FIFOPolicy().on_access(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+    FIFOPolicy().on_access(
+        _item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)
+    )
 
 
 def test_score_returns_none():
     """FIFO has no continuous score — that's the design."""
     p = FIFOPolicy()
-    assert p.score(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)) is None
+    assert (
+        p.score(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+        is None
+    )
 
 
 def test_policy_name_is_fifo():
@@ -51,6 +58,7 @@ def test_policy_name_is_fifo():
 
 
 # ---------- select_for_eviction ----------
+
 
 def test_evicts_strictly_oldest_first():
     """Three items with known timestamps; capacity 2 → evict 1 oldest."""

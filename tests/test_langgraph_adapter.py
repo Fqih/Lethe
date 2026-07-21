@@ -35,6 +35,7 @@ def test_node_rejects_zero_k():
 
 # ---------- remember() ----------
 
+
 def test_remember_captures_output(node):
     state = {"output": "the client's fiscal year ends in March"}
     node.remember(state)
@@ -82,6 +83,7 @@ def test_remember_returns_state_unchanged(node):
 
 # ---------- recall() ----------
 
+
 def test_recall_populates_memories_list(node):
     node.store.remember("the client's fiscal year ends in March", session_id="s1")
     state = {"input": "when does fiscal year end?"}
@@ -120,6 +122,7 @@ def test_recall_reinforces_retrieved_items(node):
 
 # ---------- remember_and_recall() ----------
 
+
 def test_remember_and_recall_does_both(node):
     # First call: no memories yet, recall should return empty
     state = {"input": "anything", "output": "first answer"}
@@ -133,6 +136,7 @@ def test_remember_and_recall_does_both(node):
 
 
 # ---------- direct helpers ----------
+
 
 def test_tell_and_ask(node):
     node.tell("the company is Acme", session_id="s", tags=["fact"])
@@ -148,11 +152,13 @@ def test_tell_returns_id(node):
 
 # ---------- adapter works without langgraph installed ----------
 
+
 def test_adapter_does_not_import_langgraph():
     """This is a *runtime* check, not just a code review: importing
     the adapter must not pull langgraph. If this test ever fails
     because langgraph isn't installed, that's the point — the
     adapter should keep working standalone."""
     import lethe.integrations.langgraph_adapter as mod
+
     # If the module imported, langgraph was not required.
     assert mod is not None

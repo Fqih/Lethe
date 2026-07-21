@@ -121,14 +121,10 @@ class LetheMemoryNode:
             state["memories"] = []
             return state
         items: list[MemoryItem] = self.store.recall(query, k=self.k)
-        state["memories"] = [
-            {"id": item.id, "content": item.content} for item in items
-        ]
+        state["memories"] = [{"id": item.id, "content": item.content} for item in items]
         return state
 
-    def remember_and_recall(
-        self, state: dict[str, Any]
-    ) -> dict[str, Any]:
+    def remember_and_recall(self, state: dict[str, Any]) -> dict[str, Any]:
         """One-shot: capture the previous output, then retrieve for the new input.
 
         Useful when the graph has a single memory node that runs once

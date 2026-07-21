@@ -9,7 +9,7 @@ to prove the integration is correct.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -18,7 +18,6 @@ from lethe import (
     InMemoryBackend,
     MemoryStore,
 )
-from lethe.decay import DecayConfig as _DecayConfig  # explicit re-export
 from lethe.retention.fifo import FIFOPolicy
 from lethe.retention.lfu import LFUPolicy
 from lethe.retention.lifo import LIFOPolicy
@@ -40,6 +39,7 @@ class _Clock:
 
 
 # ---------- Construction-time guards ----------
+
 
 def test_constructing_with_both_decay_config_and_retention_policy_raises():
     """The two are mutually exclusive (DESIGN2.md §7)."""
@@ -74,6 +74,7 @@ def test_constructing_with_neither_uses_default_score_decay_policy():
 
 # ---------- Capacity parameter ----------
 
+
 def test_store_accepts_capacity_parameter():
     """For capacity-based policies, the store needs a target capacity."""
     store = MemoryStore(retention_policy=FIFOPolicy(), capacity=50)
@@ -81,6 +82,7 @@ def test_store_accepts_capacity_parameter():
 
 
 # ---------- FIFO integration ----------
+
 
 def test_fifo_policy_evicts_oldest_when_over_capacity(fake_clock):
     store = MemoryStore(
@@ -119,6 +121,7 @@ def test_fifo_policy_records_no_score_in_forget_log(fake_clock):
 
 # ---------- LRU integration ----------
 
+
 def test_lru_policy_evicts_least_recently_used(fake_clock):
     store = MemoryStore(
         backend=InMemoryBackend(),
@@ -144,6 +147,7 @@ def test_lru_policy_evicts_least_recently_used(fake_clock):
 
 
 # ---------- TTL integration ----------
+
 
 def test_ttl_policy_evicts_items_past_max_age(fake_clock):
     store = MemoryStore(
@@ -180,6 +184,7 @@ def test_ttl_policy_ignores_access_count(fake_clock):
 
 # ---------- LFU integration ----------
 
+
 def test_lfu_policy_evicts_least_frequent(fake_clock):
     store = MemoryStore(
         backend=InMemoryBackend(),
@@ -200,6 +205,7 @@ def test_lfu_policy_evicts_least_frequent(fake_clock):
 
 
 # ---------- LIFO integration ----------
+
 
 def test_lifo_policy_evicts_newest_first(fake_clock):
     """LIFO is the outlier/niche case — newest captured is first to go."""
@@ -223,16 +229,21 @@ def test_lifo_policy_evicts_newest_first(fake_clock):
 
 # ---------- PinnedOverlay integration ----------
 
+
 def test_pinned_overlay_protects_pinned_items_through_consolidation(fake_clock):
     """A pinned item survives multiple consolidation passes."""
     inner = FIFOPolicy()
     pinned = MemoryStore(
         backend=InMemoryBackend(),
-        retention_policy=PinnedOverlay(inner, is_pinned=lambda m: "permanent" in m.tags),
+        retention_policy=PinnedOverlay(
+            inner, is_pinned=lambda m: "permanent" in m.tags
+        ),
         clock=fake_clock,
         capacity=1,  # very tight
     )
-    pinned.remember("permanent fact about Acme", session_id="s1", tags=["fact", "permanent"])
+    pinned.remember(
+        "permanent fact about Acme", session_id="s1", tags=["fact", "permanent"]
+    )
     pinned.remember("transient remark", session_id="s1", tags=["remark"])
     pinned.consolidate()
     # The permanent one survives even though the remark is more recent.
@@ -242,6 +253,7 @@ def test_pinned_overlay_protects_pinned_items_through_consolidation(fake_clock):
 
 
 # ---------- Promotion/demotion is a no-op for non-ScoreDecay policies ----------
+
 
 def test_non_scored_policy_consolidate_does_not_promote(fake_clock):
     """FIFO has no continuous score → no promote/demote calls happen."""

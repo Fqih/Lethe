@@ -14,22 +14,19 @@ is a behavior change — not a refactor. Surface it explicitly.
 
 from __future__ import annotations
 
-from collections import deque
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-import pytest
 
 from lethe import (
     DecayConfig,
     HashFakeEmbedder,
     InMemoryBackend,
     MemoryStore,
-    cosine_similarity,
 )
 
 
 # ---------- A controllable clock for deterministic scenarios ----------
+
 
 class _FixedClock:
     def __init__(self, t: datetime) -> None:
@@ -136,6 +133,7 @@ def _expected_first_consolidate() -> dict[str, int]:
 
 
 # ---------- The regression test ----------
+
 
 def test_backward_compatibility_with_pre_refactor_behavior():
     """Same scenario, same clock, same embedding → same end state.

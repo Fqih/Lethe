@@ -13,9 +13,6 @@ consolidation runs many times in a row.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-
-import pytest
 
 from lethe.decay import DecayConfig
 from lethe.forget_log import REASON_COLD_EXPIRED, REASON_MERGED
@@ -24,10 +21,13 @@ from lethe.store import MemoryStore
 
 # ---------- promotion ----------
 
+
 def test_promotion_short_to_long(backend, fake_clock):
     cfg = DecayConfig(promote_threshold=0.5)
     store = MemoryStore(backend=backend, decay_config=cfg, clock=fake_clock)
-    item = store.remember("client fiscal year ends March", session_id="s", tags=["fact"])
+    item = store.remember(
+        "client fiscal year ends March", session_id="s", tags=["fact"]
+    )
 
     store.consolidate()
 
@@ -46,6 +46,7 @@ def test_promotion_leaves_low_score_short_term(backend, fake_clock):
 
 
 # ---------- demotion ----------
+
 
 def test_demotion_long_to_cold(backend, fake_clock):
     # Stage 1: promote-only config so the item lands in long_term and
@@ -78,6 +79,7 @@ def test_demotion_keeps_high_score_long_term(backend, fake_clock):
 
 
 # ---------- cold expiry ----------
+
 
 def test_cold_expired_after_grace_period(backend, fake_clock):
     cfg = DecayConfig(
@@ -121,6 +123,7 @@ def test_cold_kept_within_grace_period(backend, fake_clock):
 
 # ---------- deduplication ----------
 
+
 def test_dedup_collapses_near_duplicates(backend, fake_clock):
     cfg = DecayConfig(
         promote_threshold=0.0,
@@ -145,7 +148,9 @@ def test_dedup_keeps_dissimilar_items_separate(backend, fake_clock):
     )
     store = MemoryStore(backend=backend, decay_config=cfg, clock=fake_clock)
     store.remember("client fiscal year ends March", session_id="s", tags=["fact"])
-    store.remember("the weather in Tokyo is sunny today", session_id="s", tags=["remark"])
+    store.remember(
+        "the weather in Tokyo is sunny today", session_id="s", tags=["remark"]
+    )
 
     store.consolidate()
 
@@ -154,6 +159,7 @@ def test_dedup_keeps_dissimilar_items_separate(backend, fake_clock):
 
 
 # ---------- forget log completeness (THE headline test) ----------
+
 
 def test_zero_gaps_invariant(backend, fake_clock):
     """The user's explicit requirement.
@@ -167,8 +173,8 @@ def test_zero_gaps_invariant(backend, fake_clock):
     not produce duplicate or missing entries.
     """
     cfg = DecayConfig(
-        promote_threshold=0.0,        # everything promotes
-        forget_threshold=0.99,        # almost everything demotes eventually
+        promote_threshold=0.0,  # everything promotes
+        forget_threshold=0.99,  # almost everything demotes eventually
         cold_grace_period_seconds=3600.0,
         dedup_similarity_threshold=0.5,
     )
@@ -178,11 +184,15 @@ def test_zero_gaps_invariant(backend, fake_clock):
     # to exercise dedup) + 2 short-term remarks.
     store.remember("client fiscal year ends March", session_id="s", tags=["fact"])
     store.remember("client fiscal year ends in March", session_id="s", tags=["fact"])
-    store.remember("the project uses PostgreSQL database", session_id="s", tags=["fact"])
+    store.remember(
+        "the project uses PostgreSQL database", session_id="s", tags=["fact"]
+    )
     store.remember("the project uses PostgreSQL DB", session_id="s", tags=["fact"])
     store.remember("client name is Acme Corporation", session_id="s", tags=["fact"])
     store.remember("it is raining today", session_id="s", tags=["remark"])
-    store.remember("by the way the meeting moved to 3pm", session_id="s", tags=["remark"])
+    store.remember(
+        "by the way the meeting moved to 3pm", session_id="s", tags=["remark"]
+    )
 
     initial_ids = {item.id for item in backend.list_all()}
     assert len(initial_ids) == 7
@@ -281,9 +291,8 @@ def test_consolidate_idempotent_under_no_change(backend, fake_clock):
 
 # ---------- cross-backend behavioral parity (Phase 2 acceptance) ----------
 
-def test_same_scenario_produces_same_outcomes_across_backends(
-    backend, fake_clock
-):
+
+def test_same_scenario_produces_same_outcomes_across_backends(backend, fake_clock):
     """Phase 2 acceptance: in-memory and SQLite produce the same
     consolidation behavior on the same scenario.
 
@@ -306,19 +315,19 @@ def test_same_scenario_produces_same_outcomes_across_backends(
     """
     cfg = DecayConfig(
         promote_threshold=0.0,
-        forget_threshold=0.4,       # fact raw-score (0.625) stays; remark (0.3) demotes
+        forget_threshold=0.4,  # fact raw-score (0.625) stays; remark (0.3) demotes
         cold_grace_period_seconds=3600.0,
         dedup_similarity_threshold=0.5,
     )
     store = MemoryStore(backend=backend, decay_config=cfg, clock=fake_clock)
 
     inputs = [
-        ("client fiscal year ends March", ["fact"]),           # A
-        ("client fiscal year ends in March", ["fact"]),       # B (dup of A)
-        ("project Acme uses PostgreSQL", ["fact"]),            # C
-        ("project Acme uses Postgres database", ["fact"]),     # D (dup of C)
-        ("the office is in Berlin", ["fact"]),                 # E (unique)
-        ("it is raining today", ["remark"]),                   # F (low score)
+        ("client fiscal year ends March", ["fact"]),  # A
+        ("client fiscal year ends in March", ["fact"]),  # B (dup of A)
+        ("project Acme uses PostgreSQL", ["fact"]),  # C
+        ("project Acme uses Postgres database", ["fact"]),  # D (dup of C)
+        ("the office is in Berlin", ["fact"]),  # E (unique)
+        ("it is raining today", ["remark"]),  # F (low score)
     ]
     for content, tags in inputs:
         store.remember(content, session_id="s", tags=tags)

@@ -10,17 +10,14 @@ InMemoryBackend and SQLiteBackend.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 
-import pytest
-
-from lethe.backends.in_memory import InMemoryBackend
 from lethe.decay import DecayConfig
 from lethe.forget_log import REASON_COLD_EXPIRED, REASON_MERGED
 from lethe.store import MemoryStore
 
 
 # ---------- forget_log() accessor ----------
+
 
 def test_forget_log_starts_empty(fake_clock):
     store = MemoryStore(clock=fake_clock)
@@ -40,6 +37,7 @@ def test_forget_log_is_iterable(fake_clock):
 
 # ---------- consolidate() smoke ----------
 
+
 def test_consolidate_returns_action_counts(fake_clock):
     store = MemoryStore(clock=fake_clock)
     stats = store.consolidate()
@@ -56,7 +54,9 @@ def test_consolidate_empty_store_is_noop(fake_clock):
 def test_consolidate_promotes_high_scoring_short_term(fake_clock):
     cfg = DecayConfig(promote_threshold=0.5)
     store = MemoryStore(decay_config=cfg, clock=fake_clock)
-    item = store.remember("the client's fiscal year ends in March", session_id="s", tags=["fact"])
+    item = store.remember(
+        "the client's fiscal year ends in March", session_id="s", tags=["fact"]
+    )
     # fact tag → high source signal → initial score > 0.5
 
     stats = store.consolidate()
@@ -120,12 +120,8 @@ def test_consolidate_merges_near_duplicates(fake_clock):
         dedup_similarity_threshold=0.5,
     )
     store = MemoryStore(decay_config=cfg, clock=fake_clock)
-    a = store.remember(
-        "client fiscal year ends March", session_id="s", tags=["fact"]
-    )
-    b = store.remember(
-        "client fiscal year ends in March", session_id="s", tags=["fact"]
-    )
+    store.remember("client fiscal year ends March", session_id="s", tags=["fact"])
+    store.remember("client fiscal year ends in March", session_id="s", tags=["fact"])
     # Items differ by one word — cosine ~0.80 with the fake embedder,
     # above the 0.5 threshold used here.
 
@@ -167,9 +163,7 @@ def test_consolidate_logs_merge_with_winner_id(fake_clock):
         dedup_similarity_threshold=0.5,
     )
     store = MemoryStore(decay_config=cfg, clock=fake_clock)
-    a = store.remember(
-        "client fiscal year ends March", session_id="s", tags=["fact"]
-    )
+    a = store.remember("client fiscal year ends March", session_id="s", tags=["fact"])
     b = store.remember(
         "client fiscal year ends in March", session_id="s", tags=["fact"]
     )
@@ -183,6 +177,7 @@ def test_consolidate_logs_merge_with_winner_id(fake_clock):
 
 
 # ---------- idempotency ----------
+
 
 def test_consolidate_idempotent_when_no_state_change(fake_clock):
     """Running consolidate twice in a row on a stable store must

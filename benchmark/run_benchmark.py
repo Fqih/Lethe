@@ -27,8 +27,6 @@ from __future__ import annotations
 import argparse
 import sys
 import time
-from collections import deque
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
@@ -38,36 +36,32 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-import matplotlib
+import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")  # headless rendering — no display required
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt  # noqa: E402
 
-from lethe import (
+from lethe import (  # noqa: E402
     DecayConfig,
     HashFakeEmbedder,
     InMemoryBackend,
     MemoryStore,
     cosine_similarity,
 )
-from lethe.embeddings import Embedder
-from lethe.retention.fifo import FIFOPolicy
-from lethe.retention.lfu import LFUPolicy
-from lethe.retention.lifo import LIFOPolicy
-from lethe.retention.lru import LRUPolicy
-from lethe.retention.ttl import TTLPolicy
+from lethe.embeddings import Embedder  # noqa: E402
+from lethe.retention.fifo import FIFOPolicy  # noqa: E402
+from lethe.retention.lfu import LFUPolicy  # noqa: E402
+from lethe.retention.lifo import LIFOPolicy  # noqa: E402
+from lethe.retention.lru import LRUPolicy  # noqa: E402
+from lethe.retention.ttl import TTLPolicy  # noqa: E402
 
-from benchmark.simulate import (
+from benchmark.simulate import (  # noqa: E402
     Condition,
-    DayMetrics,
-    Fact,
-    Interaction,
     Scenario,
-    build_scenario,
     build_scenario_with_workload,
     run_simulation,
 )
-from benchmark.metrics import (
+from benchmark.metrics import (  # noqa: E402
     FinalMetrics,
     StabilityReport,
     aggregate,
@@ -80,6 +74,7 @@ from benchmark.metrics import (
 # ---------------------------------------------------------------------------
 # Simulated clock for Lethe
 # ---------------------------------------------------------------------------
+
 
 class SimClock:
     """A clock that advances by 1 day per ``tick_day()`` call."""
@@ -97,6 +92,7 @@ class SimClock:
 # ---------------------------------------------------------------------------
 # Common Condition base
 # ---------------------------------------------------------------------------
+
 
 class _MemoryStoreCondition:
     """Wraps MemoryStore with a given retention policy. Used for the
@@ -128,9 +124,7 @@ class _MemoryStoreCondition:
         item = self.store.remember(content, session_id="bench", tags=list(tags))
         return item.id
 
-    def recall(
-        self, query: str, k: int
-    ) -> tuple[list[tuple[str, str]], float]:
+    def recall(self, query: str, k: int) -> tuple[list[tuple[str, str]], float]:
         start = time.perf_counter()
         items = self.store.recall(query, k=k)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
@@ -151,6 +145,7 @@ class _MemoryStoreCondition:
 # Concrete conditions
 # ---------------------------------------------------------------------------
 
+
 class NaiveCondition:
     """No retention: store everything, no maintenance."""
 
@@ -168,9 +163,7 @@ class NaiveCondition:
         self._items.append((item_id, content, emb, tuple(tags)))
         return item_id
 
-    def recall(
-        self, query: str, k: int
-    ) -> tuple[list[tuple[str, str]], float]:
+    def recall(self, query: str, k: int) -> tuple[list[tuple[str, str]], float]:
         if not self._items:
             return [], 0.0
         start = time.perf_counter()
@@ -245,6 +238,7 @@ class LIFOCondition(_MemoryStoreCondition):
 # Held-out evaluation
 # ---------------------------------------------------------------------------
 
+
 def held_out_eval(
     condition: Condition, scenario: Scenario, k: int = 5
 ) -> tuple[float, float, float]:
@@ -282,9 +276,9 @@ _POLICY_COLORS = {
     "Naive": "#8d99ae",
     "FIFO": "#e76f51",
     "LIFO": "#c97b63",
-    "LRU":  "#e9c46a",
-    "LFU":  "#f4a261",
-    "TTL":  "#9b5de5",
+    "LRU": "#e9c46a",
+    "LFU": "#f4a261",
+    "TTL": "#9b5de5",
     "Lethe": "#2a9d8f",
 }
 
@@ -308,7 +302,8 @@ def make_chart(runs: list[FinalMetrics], output_path: Path) -> None:
         ]
         means = [sum(s) / len(s) for s in series]
         ax_size.plot(
-            x, means,
+            x,
+            means,
             label=cond_name,
             color=_POLICY_COLORS.get(cond_name, "#264653"),
             linewidth=2,
@@ -348,6 +343,7 @@ def make_chart(runs: list[FinalMetrics], output_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
 
 def _build_conditions(capacity: int, ttl_max_age: float) -> list:
     return [
@@ -408,7 +404,9 @@ def run_all_workloads(
     return all_runs
 
 
-def _stability_for(workload: str, runs: list[FinalMetrics]) -> dict[str, StabilityReport]:
+def _stability_for(
+    workload: str, runs: list[FinalMetrics]
+) -> dict[str, StabilityReport]:
     by_cond: dict[str, list[FinalMetrics]] = {}
     for r in runs:
         by_cond.setdefault(r.condition_name, []).append(r)
@@ -417,8 +415,14 @@ def _stability_for(workload: str, runs: list[FinalMetrics]) -> dict[str, Stabili
     for cond_name, cond_runs in by_cond.items():
         for metric_name, values_fn in (
             ("final_size", lambda runs: [r.final_size for r in runs]),
-            ("held_out_recall_at_1", lambda runs: [r.held_out_recall_at_1 for r in runs]),
-            ("held_out_recall_at_5", lambda runs: [r.held_out_recall_at_5 for r in runs]),
+            (
+                "held_out_recall_at_1",
+                lambda runs: [r.held_out_recall_at_1 for r in runs],
+            ),
+            (
+                "held_out_recall_at_5",
+                lambda runs: [r.held_out_recall_at_5 for r in runs],
+            ),
             ("false_forget_rate", lambda runs: [r.false_forget_rate for r in runs]),
             ("mean_latency_ms", lambda runs: [r.mean_latency_ms for r in runs]),
         ):
@@ -433,12 +437,21 @@ def main() -> int:
     )
     parser.add_argument("--seeds", type=int, default=3)
     parser.add_argument("--days", type=int, default=30)
-    parser.add_argument("--capacity", type=int, default=100,
-                        help="Capacity for FIFO/LRU/LFU/LIFO (default: 100)")
-    parser.add_argument("--ttl-max-age", type=float, default=7 * 86_400,
-                        help="TTL max_age_seconds (default: 7 days)")
-    parser.add_argument("--output", type=Path,
-                        default=Path(__file__).parent / "comparison_chart.png")
+    parser.add_argument(
+        "--capacity",
+        type=int,
+        default=100,
+        help="Capacity for FIFO/LRU/LFU/LIFO (default: 100)",
+    )
+    parser.add_argument(
+        "--ttl-max-age",
+        type=float,
+        default=7 * 86_400,
+        help="TTL max_age_seconds (default: 7 days)",
+    )
+    parser.add_argument(
+        "--output", type=Path, default=Path(__file__).parent / "comparison_chart.png"
+    )
     args = parser.parse_args()
 
     print(
@@ -470,8 +483,10 @@ def main() -> int:
         print("Unstable metrics across seeds (CV > 20%):")
         for name in sorted(unstable):
             s = all_stability[name]
-            print(f"  {name}: mean={s.mean:.4f} std={s.std_dev:.4f} "
-                  f"cv={s.coefficient_of_variation:.2%}")
+            print(
+                f"  {name}: mean={s.mean:.4f} std={s.std_dev:.4f} "
+                f"cv={s.coefficient_of_variation:.2%}"
+            )
 
     # Chart uses the default workload.
     make_chart(all_runs["default"], args.output)

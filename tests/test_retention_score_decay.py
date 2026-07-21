@@ -45,6 +45,7 @@ def _item(
 
 # ---------- score() ----------
 
+
 def test_score_returns_decayed_importance():
     cfg = DecayConfig(half_life_seconds=86_400.0)
     policy = ScoreDecayPolicy(cfg)
@@ -73,6 +74,7 @@ def test_score_matches_decay_module_exactly():
 
 # ---------- on_capture / on_access are no-ops (current design) ----------
 
+
 def test_on_capture_is_noop():
     """Initial scoring is performed by MemoryStore.remember before
     the hook fires; the hook itself records nothing for ScoreDecay."""
@@ -92,6 +94,7 @@ def test_on_access_is_noop():
 
 
 # ---------- select_for_eviction ----------
+
 
 def test_select_for_eviction_drops_cold_items_past_grace():
     cfg = DecayConfig(cold_grace_period_seconds=3600.0)
@@ -137,9 +140,7 @@ def test_select_for_eviction_respects_capacity():
     policy = ScoreDecayPolicy(cfg)
     now = datetime.now(timezone.utc)
     long_ago = now - timedelta(hours=1)
-    items = [
-        _item(id_=f"m{i}", tier="cold", cold_since=long_ago) for i in range(5)
-    ]
+    items = [_item(id_=f"m{i}", tier="cold", cold_since=long_ago) for i in range(5)]
     # capacity=3 means we want to keep 3 → evict at most 2
     result = policy.select_for_eviction(items, capacity=3, now=now)
     assert len(result) == 2
@@ -155,6 +156,7 @@ def test_select_for_eviction_returns_empty_when_capacity_satisfied():
 
 
 # ---------- name ----------
+
 
 def test_policy_name_is_score_decay():
     """Used in benchmark output for human-readable tables."""

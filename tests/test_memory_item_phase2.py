@@ -48,9 +48,17 @@ def test_phase1_field_order_unchanged():
     want this change to be purely additive.
     """
     expected_fields = [
-        "id", "content", "embedding", "created_at", "last_accessed_at",
-        "access_count", "importance_score", "source_session_id",
-        "tags", "tier", "cold_since",
+        "id",
+        "content",
+        "embedding",
+        "created_at",
+        "last_accessed_at",
+        "access_count",
+        "importance_score",
+        "source_session_id",
+        "tags",
+        "tier",
+        "cold_since",
     ]
     actual = [f.name for f in MemoryItem.__dataclass_fields__.values()]
     assert actual == expected_fields

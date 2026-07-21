@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import pytest
 
 from lethe.memory_item import MemoryItem
 from lethe.retention.base import RetentionPolicy
@@ -72,9 +71,7 @@ def test_select_for_eviction_returns_list_of_string_ids():
 
     p = FIFOPolicy()
     candidates = [_item(id_="a"), _item(id_="b"), _item(id_="c")]
-    ids = p.select_for_eviction(
-        candidates, capacity=1, now=datetime.now(timezone.utc)
-    )
+    ids = p.select_for_eviction(candidates, capacity=1, now=datetime.now(timezone.utc))
     assert isinstance(ids, list)
     assert all(isinstance(i, str) for i in ids)
 
@@ -89,9 +86,7 @@ def test_select_for_eviction_does_not_exceed_capacity_need():
 
     p = FIFOPolicy()
     candidates = [_item(id_=f"m{i}") for i in range(5)]
-    ids = p.select_for_eviction(
-        candidates, capacity=2, now=datetime.now(timezone.utc)
-    )
+    ids = p.select_for_eviction(candidates, capacity=2, now=datetime.now(timezone.utc))
     assert len(ids) <= len(candidates) - 2  # at most 3 evicted
 
 
@@ -100,7 +95,5 @@ def test_select_for_eviction_returns_empty_when_under_capacity():
 
     p = FIFOPolicy()
     candidates = [_item(id_="a"), _item(id_="b")]
-    ids = p.select_for_eviction(
-        candidates, capacity=10, now=datetime.now(timezone.utc)
-    )
+    ids = p.select_for_eviction(candidates, capacity=10, now=datetime.now(timezone.utc))
     assert ids == []

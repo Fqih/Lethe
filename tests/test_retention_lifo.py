@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-import pytest
 
 from lethe.memory_item import MemoryItem
 from lethe.retention.fifo import FIFOPolicy
@@ -38,15 +37,22 @@ def test_policy_name_is_lifo():
 
 def test_score_returns_none():
     p = LIFOPolicy()
-    assert p.score(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)) is None
+    assert (
+        p.score(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+        is None
+    )
 
 
 def test_on_capture_is_noop():
-    LIFOPolicy().on_capture(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+    LIFOPolicy().on_capture(
+        _item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)
+    )
 
 
 def test_on_access_is_noop():
-    LIFOPolicy().on_access(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+    LIFOPolicy().on_access(
+        _item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)
+    )
 
 
 def test_evicts_strictly_newest_first():
@@ -54,8 +60,8 @@ def test_evicts_strictly_newest_first():
     p = LIFOPolicy()
     now = datetime(2026, 1, 10, tzinfo=timezone.utc)
     candidates = [
-        _item("older",  now - timedelta(days=10)),
-        _item("newer",  now - timedelta(days=1)),
+        _item("older", now - timedelta(days=10)),
+        _item("newer", now - timedelta(days=1)),
         _item("newest", now - timedelta(hours=1)),
     ]
     # Capacity 2 → evict 1 newest.
@@ -84,7 +90,7 @@ def test_lifo_disagrees_with_fifo():
     now = datetime(2026, 1, 10, tzinfo=timezone.utc)
     candidates = [
         _item("ancient", now - timedelta(days=10)),
-        _item("recent",  now - timedelta(days=1)),
+        _item("recent", now - timedelta(days=1)),
     ]
     fifo = FIFOPolicy()
     fifo_result = fifo.select_for_eviction(candidates, capacity=1, now=now)

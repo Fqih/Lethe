@@ -20,6 +20,7 @@ from lethe.memory_item import MemoryItem
 
 # ---------- DecayConfig shape ----------
 
+
 def test_decay_config_has_expected_fields():
     """All tunables from DESIGN.md §6 must live on DecayConfig.
 
@@ -76,6 +77,7 @@ def test_lambda_derived_from_half_life():
 
 # ---------- access_count_bonus ----------
 
+
 def test_access_count_bonus_zero_when_unused():
     assert access_count_bonus(0, DecayConfig()) == 1.0
 
@@ -93,6 +95,7 @@ def test_access_count_bonus_caps_at_max():
 
 
 # ---------- decay_score ----------
+
 
 def _item_at(t: datetime, *, score: float = 0.8, accesses: int = 0) -> MemoryItem:
     """A MemoryItem created at t with no accesses."""

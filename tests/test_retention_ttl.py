@@ -36,6 +36,7 @@ def _item(
 
 # ---------- Construction ----------
 
+
 def test_default_max_age_is_one_day():
     p = TTLPolicy()
     assert p.max_age_seconds == 86_400.0
@@ -53,20 +54,29 @@ def test_policy_name_is_ttl():
 
 # ---------- Hooks ----------
 
+
 def test_on_capture_is_noop():
-    TTLPolicy().on_capture(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+    TTLPolicy().on_capture(
+        _item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)
+    )
 
 
 def test_on_access_is_noop():
-    TTLPolicy().on_access(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+    TTLPolicy().on_access(
+        _item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)
+    )
 
 
 def test_score_returns_none():
     p = TTLPolicy()
-    assert p.score(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)) is None
+    assert (
+        p.score(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+        is None
+    )
 
 
 # ---------- select_for_eviction ----------
+
 
 def test_evicts_items_past_max_age_regardless_of_high_access_count():
     """Per spec: TTL evicts past max_age *regardless* of how many
@@ -101,8 +111,8 @@ def test_evicts_oldest_first_among_expired():
     now = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
     candidates = [
         _item("younger_expired", created_at=now - timedelta(hours=2)),
-        _item("oldest_expired",  created_at=now - timedelta(days=2)),
-        _item("middle_expired",  created_at=now - timedelta(hours=12)),
+        _item("oldest_expired", created_at=now - timedelta(days=2)),
+        _item("middle_expired", created_at=now - timedelta(hours=12)),
     ]
     result = p.select_for_eviction(candidates, capacity=0, now=now)
     # Sort: oldest_expired (2d), middle_expired (12h), younger_expired (2h)
@@ -114,8 +124,7 @@ def test_respects_capacity_invariant():
     p = TTLPolicy(max_age_seconds=0.0)  # everything is expired
     now = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
     candidates = [
-        _item(f"m{i}", created_at=now - timedelta(seconds=i))
-        for i in range(1, 11)
+        _item(f"m{i}", created_at=now - timedelta(seconds=i)) for i in range(1, 11)
     ]
     for cap in range(11):
         result = p.select_for_eviction(candidates, capacity=cap, now=now)
@@ -125,7 +134,9 @@ def test_respects_capacity_invariant():
 def test_returns_empty_at_capacity():
     p = TTLPolicy(max_age_seconds=0.0)
     now = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
-    candidates = [_item(f"m{i}", created_at=now - timedelta(seconds=i)) for i in range(3)]
+    candidates = [
+        _item(f"m{i}", created_at=now - timedelta(seconds=i)) for i in range(3)
+    ]
     assert p.select_for_eviction(candidates, capacity=3, now=now) == []
 
 
@@ -133,7 +144,9 @@ def test_returns_empty_under_capacity_with_no_expired_items():
     """Capacity > candidates but no items are past TTL → empty."""
     p = TTLPolicy(max_age_seconds=3600.0)
     now = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
-    candidates = [_item(f"m{i}", created_at=now - timedelta(seconds=10)) for i in range(2)]
+    candidates = [
+        _item(f"m{i}", created_at=now - timedelta(seconds=10)) for i in range(2)
+    ]
     assert p.select_for_eviction(candidates, capacity=10, now=now) == []
 
 

@@ -19,7 +19,7 @@ the failure mode the spec wants documented.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from lethe.memory_item import MemoryItem
 

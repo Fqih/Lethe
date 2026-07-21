@@ -17,6 +17,7 @@ from lethe.embeddings import Embedder, HashFakeEmbedder, cosine_similarity
 
 # ---------- Embedder protocol shape ----------
 
+
 def test_hash_embedder_satisfies_embedder_protocol():
     """The default embedder should be usable wherever an Embedder is expected."""
     e: Embedder = HashFakeEmbedder()
@@ -26,6 +27,7 @@ def test_hash_embedder_satisfies_embedder_protocol():
 
 
 # ---------- shape ----------
+
 
 def test_embed_returns_fixed_length_vector():
     e = HashFakeEmbedder(dim=64)
@@ -66,6 +68,7 @@ def test_embed_handles_non_ascii():
 
 # ---------- semantic-ish clustering ----------
 
+
 def test_similar_texts_have_high_cosine_similarity():
     e = HashFakeEmbedder(dim=512)
     a = e.embed("the client's fiscal year ends in March")
@@ -82,6 +85,7 @@ def test_unrelated_texts_have_low_cosine_similarity():
 
 
 # ---------- cosine_similarity ----------
+
 
 def test_cosine_similarity_identical_vectors_is_one():
     v = [0.6, 0.8]

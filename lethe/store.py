@@ -93,7 +93,9 @@ class MemoryStore:
         self.retention_policy = retention_policy
         self.capacity = capacity  # None means "no cap"; some policies ignore this.
 
-        self.embedder: Embedder = embedder if embedder is not None else HashFakeEmbedder()
+        self.embedder: Embedder = (
+            embedder if embedder is not None else HashFakeEmbedder()
+        )
         self._clock: Callable[[], datetime] = (
             clock if clock is not None else self._default_clock
         )
@@ -163,8 +165,7 @@ class MemoryStore:
             return []
 
         scored = [
-            (cosine_similarity(query_vec, item.embedding), item)
-            for item in items
+            (cosine_similarity(query_vec, item.embedding), item) for item in items
         ]
         scored.sort(key=lambda pair: pair[0], reverse=True)
         top = scored[:k]
@@ -172,7 +173,9 @@ class MemoryStore:
         now = self._clock()
         reinforced: list[MemoryItem] = []
         for relevance, item in top:
-            bumped = scorer_reinforce(item, relevance=relevance, config=self.config, now=now)
+            bumped = scorer_reinforce(
+                item, relevance=relevance, config=self.config, now=now
+            )
             self.backend.put(bumped)
             reinforced.append(bumped)
         return reinforced
@@ -254,12 +257,17 @@ class MemoryStore:
         """
         now = self._clock()
         policy = self.retention_policy
-        score_fn = lambda item, now: policy.score(item, now)
+
+        def score_fn(item, t):
+            return policy.score(item, t)
 
         # Step 1: promotions (no-op if policy.score returns None)
         items = list(self.backend.list_all())
         promo = plan_promotions(
-            items, now=now, config=self.config, score_fn=score_fn,
+            items,
+            now=now,
+            config=self.config,
+            score_fn=score_fn,
         )
         for _, new in promo.updates:
             self.backend.put(new)
@@ -267,7 +275,10 @@ class MemoryStore:
         # Step 2: demotions (no-op if policy.score returns None)
         items = list(self.backend.list_all())
         demo = plan_demotions(
-            items, now=now, config=self.config, score_fn=score_fn,
+            items,
+            now=now,
+            config=self.config,
+            score_fn=score_fn,
         )
         for _, new in demo.updates:
             self.backend.put(new)
@@ -291,7 +302,9 @@ class MemoryStore:
         items = list(self.backend.list_all())
         candidates, capacity = self._eviction_inputs(items, now=now)
         evict_ids = policy.select_for_eviction(
-            candidates, capacity=capacity, now=now,
+            candidates,
+            capacity=capacity,
+            now=now,
         )
         items_by_id = {i.id: i for i in candidates}
         expired = 0
@@ -303,7 +316,9 @@ class MemoryStore:
             # Sentinel: "item_score" means use the item's stored score.
             # None means the policy has no score and we log None.
             score_for_log = (
-                item.importance_score if score_override == "item_score" else score_override
+                item.importance_score
+                if score_override == "item_score"
+                else score_override
             )
             self._log_deletion(
                 item,
@@ -443,12 +458,13 @@ class MemoryStore:
             return InMemoryBackend()
         if isinstance(backend, str):
             from lethe.backends.sqlite_backend import SQLiteBackend
+
             if backend == "memory":
                 return InMemoryBackend()
             if backend == "sqlite":
                 return SQLiteBackend("lethe.db")
             if backend.startswith("sqlite:"):
-                return SQLiteBackend(backend[len("sqlite:"):])
+                return SQLiteBackend(backend[len("sqlite:") :])
             raise ValueError(
                 f"unknown backend name {backend!r}; expected 'memory', "
                 f"'sqlite', 'sqlite:<path>', or a StorageBackend instance"

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import pytest
 
 from lethe.consolidation import (
     ConsolidationPlan,
@@ -60,6 +59,7 @@ def _item(
 
 
 # ---------- plan_promotions ----------
+
 
 def test_plan_promotions_promotes_short_term_above_threshold():
     cfg = DecayConfig(promote_threshold=0.6)
@@ -104,6 +104,7 @@ def test_plan_promotions_empty_input():
 
 # ---------- plan_demotions ----------
 
+
 def test_plan_demotions_demotes_long_term_below_threshold():
     cfg = DecayConfig(forget_threshold=0.1)
     item = _item(score=0.05, tier="long_term")
@@ -131,7 +132,9 @@ def test_plan_demotions_does_not_touch_short_term():
 
 def test_plan_demotions_uses_decayed_score():
     cfg = DecayConfig(forget_threshold=0.4, half_life_seconds=86_400.0)
-    item = _item(score=0.9, tier="long_term", accesses=10)  # access bonus will keep it up
+    item = _item(
+        score=0.9, tier="long_term", accesses=10
+    )  # access bonus will keep it up
     later = _T0 + (datetime(2026, 1, 1, 1, 0, tzinfo=timezone.utc) - _T0)
     plan = plan_demotions([item], now=later, config=cfg)
     # Even with access bonus the decayed score should be below threshold
@@ -144,11 +147,14 @@ def test_plan_demotions_uses_decayed_score():
 
 # ---------- plan_cold_expirations ----------
 
+
 def test_plan_cold_expirations_deletes_cold_past_grace():
     cfg = DecayConfig(cold_grace_period_seconds=86_400.0)
     cold_time = _T0 + (datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc) - _T0)  # _T0
     item = _item(tier="cold", cold_since=cold_time)
-    later = _T0 + (datetime(2026, 1, 3, 0, 0, tzinfo=timezone.utc) - _T0)  # 2 days later
+    later = _T0 + (
+        datetime(2026, 1, 3, 0, 0, tzinfo=timezone.utc) - _T0
+    )  # 2 days later
     plan = plan_cold_expirations([item], now=later, config=cfg)
     assert len(plan.deletions) == 1
     assert plan.deletions[0].id == item.id
@@ -183,6 +189,7 @@ def test_plan_cold_expirations_only_affects_cold_tier():
 
 
 # ---------- plan_dedup_pairs ----------
+
 
 def test_plan_dedup_pairs_finds_near_duplicate_long_term():
     cfg = DecayConfig(dedup_similarity_threshold=0.95)
@@ -247,6 +254,7 @@ def test_plan_dedup_pairs_handles_zero_embedding_vectors():
 
 
 # ---------- ConsolidationPlan shape ----------
+
 
 def test_consolidation_plan_combines_actions():
     """A plan should hold updates (tier moves), deletions, and merges

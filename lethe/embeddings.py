@@ -43,6 +43,7 @@ class Embedder(Protocol):
 # cosine similarity
 # ---------------------------------------------------------------------------
 
+
 def cosine_similarity(a: list[float], b: list[float]) -> float:
     """Cosine similarity in [-1, 1].
 
@@ -70,6 +71,7 @@ def cosine_similarity(a: list[float], b: list[float]) -> float:
 # ---------------------------------------------------------------------------
 # Hash-based fake embedder
 # ---------------------------------------------------------------------------
+
 
 class HashFakeEmbedder:
     """A deterministic, dependency-free embedder for tests and demos.

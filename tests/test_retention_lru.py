@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-import pytest
 
 from lethe.memory_item import MemoryItem
 from lethe.retention.fifo import FIFOPolicy
@@ -36,17 +35,25 @@ def _item(
 
 # ---------- Hooks ----------
 
+
 def test_on_capture_is_noop():
-    LRUPolicy().on_capture(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+    LRUPolicy().on_capture(
+        _item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)
+    )
 
 
 def test_on_access_is_noop():
-    LRUPolicy().on_access(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+    LRUPolicy().on_access(
+        _item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)
+    )
 
 
 def test_score_returns_none():
     p = LRUPolicy()
-    assert p.score(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc)) is None
+    assert (
+        p.score(_item("a", datetime.now(timezone.utc)), datetime.now(timezone.utc))
+        is None
+    )
 
 
 def test_policy_name_is_lru():
@@ -55,14 +62,21 @@ def test_policy_name_is_lru():
 
 # ---------- select_for_eviction ----------
 
+
 def test_evicts_least_recently_accessed():
     """Three items, different last_accessed_at — LRU evicts the stalest."""
     p = LRUPolicy()
     now = datetime(2026, 1, 10, tzinfo=timezone.utc)
     candidates = [
-        _item("hot",   now - timedelta(days=1),  last_accessed_at=now - timedelta(hours=1)),
-        _item("cold",  now - timedelta(days=2),  last_accessed_at=now - timedelta(days=2)),
-        _item("warm",  now - timedelta(days=1),  last_accessed_at=now - timedelta(hours=12)),
+        _item(
+            "hot", now - timedelta(days=1), last_accessed_at=now - timedelta(hours=1)
+        ),
+        _item(
+            "cold", now - timedelta(days=2), last_accessed_at=now - timedelta(days=2)
+        ),
+        _item(
+            "warm", now - timedelta(days=1), last_accessed_at=now - timedelta(hours=12)
+        ),
     ]
     result = p.select_for_eviction(candidates, capacity=2, now=now)
     assert result == ["cold"]
@@ -85,20 +99,32 @@ def test_lru_picks_differently_from_fifo():
     """
     now = datetime(2026, 1, 10, tzinfo=timezone.utc)
     candidates = [
-        _item("ancient",     now - timedelta(days=100), last_accessed_at=now - timedelta(days=100)),
-        _item("old_recent",  now - timedelta(days=50),  last_accessed_at=now - timedelta(hours=1)),
-        _item("fresh",       now - timedelta(days=1),   last_accessed_at=now - timedelta(days=1)),
+        _item(
+            "ancient",
+            now - timedelta(days=100),
+            last_accessed_at=now - timedelta(days=100),
+        ),
+        _item(
+            "old_recent",
+            now - timedelta(days=50),
+            last_accessed_at=now - timedelta(hours=1),
+        ),
+        _item(
+            "fresh", now - timedelta(days=1), last_accessed_at=now - timedelta(days=1)
+        ),
     ]
 
     fifo = FIFOPolicy()
     fifo_keeps = sorted(
-        c.id for c in candidates
+        c.id
+        for c in candidates
         if c.id not in fifo.select_for_eviction(candidates, capacity=1, now=now)
     )
 
     lru = LRUPolicy()
     lru_keeps = sorted(
-        c.id for c in candidates
+        c.id
+        for c in candidates
         if c.id not in lru.select_for_eviction(candidates, capacity=1, now=now)
     )
 
@@ -129,7 +155,11 @@ def test_respects_capacity_invariant():
     p = LRUPolicy()
     now = datetime(2026, 1, 10, tzinfo=timezone.utc)
     candidates = [
-        _item(f"m{i}", now - timedelta(days=i), last_accessed_at=now - timedelta(seconds=i))
+        _item(
+            f"m{i}",
+            now - timedelta(days=i),
+            last_accessed_at=now - timedelta(seconds=i),
+        )
         for i in range(10)
     ]
     for cap in range(11):
@@ -143,8 +173,8 @@ def test_ties_broken_by_created_at_then_id():
     t = datetime(2026, 1, 10, tzinfo=timezone.utc)
     earlier = t - timedelta(days=1)
     candidates = [
-        _item("z", t, last_accessed_at=t),       # newer created
-        _item("a", earlier, last_accessed_at=t), # older created, same access
+        _item("z", t, last_accessed_at=t),  # newer created
+        _item("a", earlier, last_accessed_at=t),  # older created, same access
     ]
     # LRU order: a (older created_at first), then z
     # capacity=1 → evict 1 → evict a

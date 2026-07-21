@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-import pytest
 
 from lethe.memory_item import MemoryItem
 from lethe.retention.fifo import FIFOPolicy
@@ -36,6 +35,7 @@ def _item(
 
 # ---------- Hooks ----------
 
+
 def test_on_capture_is_noop():
     LFUPolicy().on_capture(_item("a"), datetime.now(timezone.utc))
 
@@ -54,6 +54,7 @@ def test_policy_name_is_lfu():
 
 
 # ---------- select_for_eviction ----------
+
 
 def test_evicts_least_frequently_accessed():
     """Three items with different access counts — LFU evicts the lowest."""
@@ -94,18 +95,20 @@ def test_lfu_picks_differently_from_fifo():
     """
     now = datetime(2026, 1, 10, tzinfo=timezone.utc)
     candidates = [
-        _item("ancient",      access_count=10, created_at=now - timedelta(days=100)),
-        _item("fresh",        access_count=0,  created_at=now - timedelta(days=1)),
-        _item("old_popular",  access_count=5,  created_at=now - timedelta(days=50)),
+        _item("ancient", access_count=10, created_at=now - timedelta(days=100)),
+        _item("fresh", access_count=0, created_at=now - timedelta(days=1)),
+        _item("old_popular", access_count=5, created_at=now - timedelta(days=50)),
     ]
     fifo = FIFOPolicy()
     fifo_keeps = sorted(
-        c.id for c in candidates
+        c.id
+        for c in candidates
         if c.id not in fifo.select_for_eviction(candidates, capacity=1, now=now)
     )
     lfu = LFUPolicy()
     lfu_keeps = sorted(
-        c.id for c in candidates
+        c.id
+        for c in candidates
         if c.id not in lfu.select_for_eviction(candidates, capacity=1, now=now)
     )
 

@@ -69,6 +69,7 @@ def _policies() -> Iterable:
 
 # ---------- Protocol invariants ----------
 
+
 def test_every_policy_has_a_name():
     for p in _policies():
         assert isinstance(p.name, str) and p.name, f"{type(p).__name__} missing name"
@@ -148,6 +149,7 @@ def test_every_policy_on_capture_on_access_are_callable():
 
 # ---------- Per-policy name coverage ----------
 
+
 def test_all_six_policies_are_covered():
     """If you add a new policy, also add it to ALL_POLICIES in this file."""
     assert sorted(_policy_names()) == sorted(
@@ -157,13 +159,14 @@ def test_all_six_policies_are_covered():
 
 # ---------- Pinned overlay integration ----------
 
+
 def test_pinned_overlay_works_with_every_base_policy():
     """Pinning is orthogonal to the base policy — must work with all six."""
     now = datetime.now(timezone.utc)
     candidates = [
         _item("ancient", created_at=now - timedelta(days=10)),
-        _item("pinned",  created_at=now - timedelta(days=20)),  # older, pinned
-        _item("recent",  created_at=now - timedelta(days=1)),
+        _item("pinned", created_at=now - timedelta(days=20)),  # older, pinned
+        _item("recent", created_at=now - timedelta(days=1)),
     ]
     for p in _policies():
         overlay = PinnedOverlay(p, is_pinned=lambda m: m.id == "pinned")
@@ -174,6 +177,7 @@ def test_pinned_overlay_works_with_every_base_policy():
 
 
 # ---------- Integration with MemoryStore (the actual consolidation path) ----------
+
 
 def test_store_with_each_policy_creates_eviction_log_entry(backend_setup):
     """Per spec: every eviction gets exactly one ForgetLog entry.
@@ -221,6 +225,7 @@ def test_store_with_each_policy_creates_eviction_log_entry(backend_setup):
 
 # ---------- Custom fixture for the integration test above ----------
 
+
 @pytest.fixture
 def backend_setup():
     """An in-memory backend + a controllable clock, fresh per test."""
@@ -229,8 +234,10 @@ def backend_setup():
     class _Clock:
         def __init__(self):
             self.t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
         def __call__(self):
             return self.t
+
         def advance(self, *, days: float = 0):
             self.t += timedelta(days=days)
 

@@ -119,9 +119,7 @@ def plan_demotions(
         else:
             score = decay_score(item, now=now, config=config)
         if score < config.forget_threshold:
-            updates.append(
-                (item, item.with_updates(tier="cold", cold_since=now))
-            )
+            updates.append((item, item.with_updates(tier="cold", cold_since=now)))
     return ConsolidationPlan(updates=updates)
 
 

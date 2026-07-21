@@ -55,6 +55,7 @@ def _entry(
 
 # ---------- contract shape ----------
 
+
 def test_sqlite_log_is_a_forget_log(log):
     """A SQLiteForgetLog must satisfy the ForgetLog ABC."""
     assert isinstance(log, ForgetLog)
@@ -78,6 +79,7 @@ def test_sqlite_log_matches_in_memory_shape(log):
 
 
 # ---------- basic operations ----------
+
 
 def test_empty_log_is_empty(log):
     assert len(log) == 0
@@ -158,6 +160,7 @@ def test_datetimes_with_different_timezones_roundtrip(log):
 
 # ---------- persistence (the headline reason this class exists) ----------
 
+
 def test_data_persists_across_instances(db_path):
     """The whole point of SQLite vs in-memory: durable across restarts."""
     l1 = SQLiteForgetLog(db_path)
@@ -204,6 +207,7 @@ def test_appends_after_reload_continue_from_existing_count(db_path):
 
 # ---------- integration with MemoryStore ----------
 
+
 def test_memory_store_persists_log_through_sqlite_log(tmp_path):
     """End-to-end: MemoryStore uses SQLiteForgetLog, log survives restart."""
     from lethe.backends.in_memory import InMemoryBackend
@@ -228,8 +232,10 @@ def test_memory_store_persists_log_through_sqlite_log(tmp_path):
     class FakeClock:
         def __init__(self):
             self.t = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
         def __call__(self):
             return self.t
+
         def advance(self, *, seconds: float = 0):
             self.t += timedelta(seconds=seconds)
 

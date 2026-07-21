@@ -29,14 +29,14 @@ Public surface:
 from __future__ import annotations
 
 import random
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Iterable, Protocol
 
 
 # ---------------------------------------------------------------------------
 # Ground-truth data
 # ---------------------------------------------------------------------------
+
 
 @dataclass(frozen=True)
 class Fact:
@@ -92,66 +92,183 @@ class Scenario:
 # 30 durable facts about a fictional company. Hand-written so each
 # has a meaningful question + content pair (not boilerplate).
 FACTS: list[Fact] = [
-    Fact("fact-001", "the company name is Acme Corporation",
-         "what is the company called?", "Acme Corporation"),
-    Fact("fact-002", "Acme's fiscal year ends in March",
-         "when does Acme's fiscal year end?", "March"),
-    Fact("fact-003", "Acme's headquarters are in Berlin Germany",
-         "where is Acme headquartered?", "Berlin"),
-    Fact("fact-004", "the CEO of Acme is Jane Doe",
-         "who is the CEO of Acme?", "Jane Doe"),
-    Fact("fact-005", "Acme's primary product is the Widget",
-         "what is Acme's main product?", "the Widget"),
-    Fact("fact-006", "Acme was founded in the year 2010",
-         "when was Acme founded?", "2010"),
-    Fact("fact-007", "the engineering team uses Python as primary language",
-         "what programming language does Acme use?", "Python"),
-    Fact("fact-008", "Acme's database is PostgreSQL",
-         "what database does Acme use?", "PostgreSQL"),
-    Fact("fact-009", "Acme's web framework is Django",
-         "what web framework does Acme use?", "Django"),
-    Fact("fact-010", "the company office hours are nine to five",
-         "what are Acme's office hours?", "9 to 5"),
-    Fact("fact-011", "Acme has 120 employees as of last count",
-         "how many employees does Acme have?", "120"),
-    Fact("fact-012", "the company uses AWS for cloud infrastructure",
-         "what cloud provider does Acme use?", "AWS"),
-    Fact("fact-013", "Acme's main competitor is Beta Industries",
-         "who is Acme's main competitor?", "Beta Industries"),
-    Fact("fact-014", "the company dress code is business casual",
-         "what is the dress code at Acme?", "business casual"),
-    Fact("fact-015", "Acme's customer support email is support at acme dot com",
-         "what is Acme's support email?", "support@acme.com"),
-    Fact("fact-016", "the company has a four day work week pilot program",
-         "does Acme have a four day work week?", "yes pilot"),
-    Fact("fact-017", "Acme's revenue last year was fifty million dollars",
-         "what was Acme's revenue last year?", "50 million"),
-    Fact("fact-018", "the company offers equity to all full time employees",
-         "does Acme offer equity?", "yes"),
-    Fact("fact-019", "Acme's legal counsel is Smith and Partners",
-         "who is Acme's legal counsel?", "Smith and Partners"),
-    Fact("fact-020", "the company uses Slack for internal communication",
-         "what does Acme use for chat?", "Slack"),
-    Fact("fact-021", "Acme's vacation policy is twenty days per year",
-         "how much vacation do Acme employees get?", "20 days"),
-    Fact("fact-022", "the company has a no meeting Wednesday policy",
-         "does Acme have a no meeting day?", "Wednesday"),
-    Fact("fact-023", "Acme's office address is 123 Main Street Berlin",
-         "what is Acme's office address?", "123 Main Street Berlin"),
-    Fact("fact-024", "the company founder is John Smith",
-         "who founded Acme?", "John Smith"),
-    Fact("fact-025", "Acme's annual conference is called AcmeCon",
-         "what is Acme's annual conference called?", "AcmeCon"),
-    Fact("fact-026", "the company uses GitHub for version control",
-         "what does Acme use for version control?", "GitHub"),
-    Fact("fact-027", "Acme's marketing team is led by Sarah Johnson",
-         "who leads Acme's marketing?", "Sarah Johnson"),
-    Fact("fact-028", "the company has remote first policy",
-         "is Acme remote first?", "yes"),
-    Fact("fact-029", "Acme's product roadmap is reviewed quarterly",
-         "how often does Acme review the roadmap?", "quarterly"),
-    Fact("fact-030", "the company phone number is plus 49 30 12345678",
-         "what is Acme's phone number?", "+49 30 12345678"),
+    Fact(
+        "fact-001",
+        "the company name is Acme Corporation",
+        "what is the company called?",
+        "Acme Corporation",
+    ),
+    Fact(
+        "fact-002",
+        "Acme's fiscal year ends in March",
+        "when does Acme's fiscal year end?",
+        "March",
+    ),
+    Fact(
+        "fact-003",
+        "Acme's headquarters are in Berlin Germany",
+        "where is Acme headquartered?",
+        "Berlin",
+    ),
+    Fact(
+        "fact-004", "the CEO of Acme is Jane Doe", "who is the CEO of Acme?", "Jane Doe"
+    ),
+    Fact(
+        "fact-005",
+        "Acme's primary product is the Widget",
+        "what is Acme's main product?",
+        "the Widget",
+    ),
+    Fact(
+        "fact-006",
+        "Acme was founded in the year 2010",
+        "when was Acme founded?",
+        "2010",
+    ),
+    Fact(
+        "fact-007",
+        "the engineering team uses Python as primary language",
+        "what programming language does Acme use?",
+        "Python",
+    ),
+    Fact(
+        "fact-008",
+        "Acme's database is PostgreSQL",
+        "what database does Acme use?",
+        "PostgreSQL",
+    ),
+    Fact(
+        "fact-009",
+        "Acme's web framework is Django",
+        "what web framework does Acme use?",
+        "Django",
+    ),
+    Fact(
+        "fact-010",
+        "the company office hours are nine to five",
+        "what are Acme's office hours?",
+        "9 to 5",
+    ),
+    Fact(
+        "fact-011",
+        "Acme has 120 employees as of last count",
+        "how many employees does Acme have?",
+        "120",
+    ),
+    Fact(
+        "fact-012",
+        "the company uses AWS for cloud infrastructure",
+        "what cloud provider does Acme use?",
+        "AWS",
+    ),
+    Fact(
+        "fact-013",
+        "Acme's main competitor is Beta Industries",
+        "who is Acme's main competitor?",
+        "Beta Industries",
+    ),
+    Fact(
+        "fact-014",
+        "the company dress code is business casual",
+        "what is the dress code at Acme?",
+        "business casual",
+    ),
+    Fact(
+        "fact-015",
+        "Acme's customer support email is support at acme dot com",
+        "what is Acme's support email?",
+        "support@acme.com",
+    ),
+    Fact(
+        "fact-016",
+        "the company has a four day work week pilot program",
+        "does Acme have a four day work week?",
+        "yes pilot",
+    ),
+    Fact(
+        "fact-017",
+        "Acme's revenue last year was fifty million dollars",
+        "what was Acme's revenue last year?",
+        "50 million",
+    ),
+    Fact(
+        "fact-018",
+        "the company offers equity to all full time employees",
+        "does Acme offer equity?",
+        "yes",
+    ),
+    Fact(
+        "fact-019",
+        "Acme's legal counsel is Smith and Partners",
+        "who is Acme's legal counsel?",
+        "Smith and Partners",
+    ),
+    Fact(
+        "fact-020",
+        "the company uses Slack for internal communication",
+        "what does Acme use for chat?",
+        "Slack",
+    ),
+    Fact(
+        "fact-021",
+        "Acme's vacation policy is twenty days per year",
+        "how much vacation do Acme employees get?",
+        "20 days",
+    ),
+    Fact(
+        "fact-022",
+        "the company has a no meeting Wednesday policy",
+        "does Acme have a no meeting day?",
+        "Wednesday",
+    ),
+    Fact(
+        "fact-023",
+        "Acme's office address is 123 Main Street Berlin",
+        "what is Acme's office address?",
+        "123 Main Street Berlin",
+    ),
+    Fact(
+        "fact-024",
+        "the company founder is John Smith",
+        "who founded Acme?",
+        "John Smith",
+    ),
+    Fact(
+        "fact-025",
+        "Acme's annual conference is called AcmeCon",
+        "what is Acme's annual conference called?",
+        "AcmeCon",
+    ),
+    Fact(
+        "fact-026",
+        "the company uses GitHub for version control",
+        "what does Acme use for version control?",
+        "GitHub",
+    ),
+    Fact(
+        "fact-027",
+        "Acme's marketing team is led by Sarah Johnson",
+        "who leads Acme's marketing?",
+        "Sarah Johnson",
+    ),
+    Fact(
+        "fact-028",
+        "the company has remote first policy",
+        "is Acme remote first?",
+        "yes",
+    ),
+    Fact(
+        "fact-029",
+        "Acme's product roadmap is reviewed quarterly",
+        "how often does Acme review the roadmap?",
+        "quarterly",
+    ),
+    Fact(
+        "fact-030",
+        "the company phone number is plus 49 30 12345678",
+        "what is Acme's phone number?",
+        "+49 30 12345678",
+    ),
 ]
 
 
@@ -190,6 +307,7 @@ NOISE_POOL: list[str] = [
 # Scenario generation
 # ---------------------------------------------------------------------------
 
+
 def _generate_day1(rng: random.Random) -> list[Interaction]:
     """Day 1 is identical across workloads: capture every fact + noise."""
     day1: list[Interaction] = []
@@ -203,7 +321,10 @@ def _generate_day1(rng: random.Random) -> list[Interaction]:
         fact = rng.choice(FACTS)
         day1.append(
             Interaction(
-                "recall", fact.question, (), expected_fact_id=fact.id,
+                "recall",
+                fact.question,
+                (),
+                expected_fact_id=fact.id,
             )
         )
     rng.shuffle(day1)
@@ -218,13 +339,14 @@ def _captures_today(rng: random.Random) -> list[Interaction]:
             fact = rng.choice(FACTS)
             out.append(
                 Interaction(
-                    "capture", fact.content, ("fact",), expected_fact_id=fact.id,
+                    "capture",
+                    fact.content,
+                    ("fact",),
+                    expected_fact_id=fact.id,
                 )
             )
         else:
-            out.append(
-                Interaction("capture", rng.choice(NOISE_POOL), ("remark",))
-            )
+            out.append(Interaction("capture", rng.choice(NOISE_POOL), ("remark",)))
     return out
 
 
@@ -257,9 +379,7 @@ def _recall_questions_for(
     elif workload == "recency_biased":
         # Ask about what was just captured today. Falls back to a random
         # question if there were no fact captures today.
-        today_facts = [
-            i.expected_fact_id for i in today_captures if i.expected_fact_id
-        ]
+        today_facts = [i.expected_fact_id for i in today_captures if i.expected_fact_id]
         if not today_facts:
             fact = rng.choice(FACTS)
             out.append(
@@ -331,6 +451,7 @@ def build_scenario_with_workload(
 # The Condition protocol + simulation driver
 # ---------------------------------------------------------------------------
 
+
 class Condition(Protocol):
     """The interface every benchmarked memory backend must satisfy.
 
@@ -350,9 +471,7 @@ class Condition(Protocol):
 
     def remember(self, content: str, tags: Iterable[str]) -> str: ...
 
-    def recall(
-        self, query: str, k: int
-    ) -> tuple[list[tuple[str, str]], float]: ...
+    def recall(self, query: str, k: int) -> tuple[list[tuple[str, str]], float]: ...
 
     def tick_day(self, day: int) -> None: ...
 

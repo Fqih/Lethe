@@ -63,20 +63,28 @@ def main() -> None:
             tags=["fact"],
         )
         item_ids.append(item.id)
-        print(f"  captured {item.id[:8]}  score={item.importance_score:.3f}  "
-              f"content={item.content!r}")
+        print(
+            f"  captured {item.id[:8]}  score={item.importance_score:.3f}  "
+            f"content={item.content!r}"
+        )
 
     print("\nStep 2: recall — this reinforces the top-k retrieved items\n" + "-" * 60)
     recalled = store.recall("what database does project Acme use?", k=3)
     recalled_ids = {r.id for r in recalled}
     for r in recalled:
-        print(f"  reinforced {r.id[:8]}  score={r.importance_score:.3f}  "
-              f"access_count={r.access_count}")
+        print(
+            f"  reinforced {r.id[:8]}  score={r.importance_score:.3f}  "
+            f"access_count={r.access_count}"
+        )
 
-    print("\nStep 3: fast-forward simulated time by one half-life (7 days)\n" + "-" * 60)
+    print(
+        "\nStep 3: fast-forward simulated time by one half-life (7 days)\n" + "-" * 60
+    )
     clock.advance(days=7)
 
-    print("\nStep 4: compare projected (decayed) scores after the time jump\n" + "-" * 60)
+    print(
+        "\nStep 4: compare projected (decayed) scores after the time jump\n" + "-" * 60
+    )
     cfg = DecayConfig(half_life_seconds=7 * 86_400)
     now = clock()
     # Re-fetch from backend — the reinforced versions have new access_count
@@ -85,9 +93,12 @@ def main() -> None:
     print(f"  {'id':<10} {'reinforced':<12} {'accesses':<10} {'decayed_score':<14}")
     for item in current_items:
         from lethe.decay import decay_score
+
         decayed = decay_score(item, now=now, config=cfg)
         reinforced = item.id in recalled_ids
-        print(f"  {item.id[:8]:<10} {str(reinforced):<12} {item.access_count:<10} {decayed:.4f}")
+        print(
+            f"  {item.id[:8]:<10} {str(reinforced):<12} {item.access_count:<10} {decayed:.4f}"
+        )
 
     # Compute the acceptance criterion directly.
     reinforced_decayed = [
