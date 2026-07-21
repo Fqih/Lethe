@@ -105,6 +105,15 @@ class MemoryStore:
         # durability across restarts.
         self._forget_log = forget_log if forget_log is not None else InMemoryForgetLog()
 
+        # Issue #5: optional eviction hooks. Each callable is invoked
+        # once per deletion (cold-expiry or merge-loser) with the
+        # ForgetLogEntry. Multiple hooks are supported; order matches
+        # the registration order. Use for external audit logs, webhooks,
+        # analytics — anything that needs to react to forgetting without
+        # subclassing the store. Backward-compatible: no hook by
+        # default, behavior unchanged.
+        self._eviction_hooks: list[Callable[[ForgetLogEntry], None]] = []
+
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
@@ -409,6 +418,32 @@ class MemoryStore:
         """
         return self._forget_log
 
+    # ------------------------------------------------------------------
+    # Phase 5 / Issue #5: eviction hooks
+    # ------------------------------------------------------------------
+
+    def add_eviction_hook(self, hook: Callable[[ForgetLogEntry], None]) -> None:
+        """Register a callable to fire on every eviction.
+
+        The hook is invoked once per ``_log_deletion`` call with the
+        ``ForgetLogEntry`` that was just logged. Multiple hooks may
+        be registered; they fire in registration order.
+
+        Hook exceptions are not caught — a buggy hook is a real bug
+        that the caller should fix. (If you need isolation, wrap your
+        hook in a try/except yourself.)
+
+        Use cases:
+          - Webhook on every forget (notify an external audit system)
+          - Live UI dashboard of "what was just forgotten"
+          - Custom persistence (in addition to the in-process ForgetLog)
+
+        Example::
+
+            store.add_eviction_hook(lambda e: print(f"forgot {e.memory_id}"))
+        """
+        self._eviction_hooks.append(hook)
+
     def _log_deletion(
         self,
         item: MemoryItem,
@@ -418,11 +453,12 @@ class MemoryStore:
         merged_into_id: str | None = None,
         importance_score: float | None = None,
     ) -> None:
-        """Append a ForgetLogEntry for ``item`` and write nothing else.
+        """Append a ForgetLogEntry for ``item`` and fire any hooks.
 
         Centralized so every deletion goes through the same code path —
         that's what keeps the "exactly one entry per deleted item"
-        invariant auditable.
+        invariant auditable. Hooks fire AFTER the ForgetLog append, so
+        a hook that reads ``self.forget_log()`` will see the entry.
 
         ``importance_score`` is recorded as-is — pass the item's stored
         score for score-having policies, or ``None`` explicitly for
@@ -440,6 +476,8 @@ class MemoryStore:
             merged_into_id=merged_into_id,
         )
         self._forget_log.append(entry)
+        for hook in self._eviction_hooks:
+            hook(entry)
 
     # ------------------------------------------------------------------
     # Internals

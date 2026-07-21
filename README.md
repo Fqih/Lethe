@@ -39,6 +39,26 @@ No external API calls, no model downloads: this runs out of the box with a
 bundled hash-based fake embedder. Swap in a real embedding model by passing
 anything with an `embed(text) -> list[float]` method.
 
+For a real sentence-transformers-backed embedder, install the optional extra
+and plug it in:
+
+```bash
+pip install "lethe-agent[sentence-transformers]"
+```
+
+```python
+from lethe import MemoryStore, DecayConfig
+from lethe.integrations.sentence_transformers_embedder import SentenceTransformersEmbedder
+
+embedder = SentenceTransformersEmbedder(model_name="all-MiniLM-L6-v2")
+store = MemoryStore(decay_config=DecayConfig(), embedder=embedder)
+```
+
+The bundled `HashFakeEmbedder` caps paraphrase similarity around 0.4-0.7
+cosine; `all-MiniLM-L6-v2` puts true paraphrases above 0.7. The benchmark
+runs entirely against the fake embedder for determinism (no model
+downloads), but real workloads benefit substantially from a real model.
+
 ## The problem
 
 Vector-store-backed agent memory today mostly follows one pattern: embed

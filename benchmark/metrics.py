@@ -126,43 +126,83 @@ def measure_false_forget_rate(condition: Condition, scenario: Scenario) -> float
 
 @dataclass
 class StabilityReport:
-    """Per-metric mean and std-dev across seeds, with stability flag.
+    """Per-metric mean, std-dev, and median across seeds, with stability flag.
 
     A metric is flagged "unstable" when ``std_dev / mean > 0.20`` —
     i.e. the coefficient of variation exceeds 20%. That's a loose
     heuristic but it catches the case where a "stable-looking"
     average is hiding a single seed with very different results.
+
+    The median is reported alongside the mean so the reader can see
+    when a metric is mean-stable but median-shifted (a sign that one
+    or two outlier seeds are pulling the average).
     """
 
     metric: str
     values: list[float]
     mean: float
+    median: float
     std_dev: float
+    min_value: float
+    max_value: float
     coefficient_of_variation: float
     stable: bool
 
 
 def stability_report(metric_name: str, values: list[float]) -> StabilityReport:
-    """Compute mean / std_dev / stability flag for one metric."""
+    """Compute mean / median / std_dev / stability flag for one metric.
+
+    Includes median (more robust to outliers than mean) and the
+    observed min/max range so the reader can see how spread the
+    underlying values are, not just their standard deviation.
+
+    Stability is flagged by a two-part rule (per issue #4):
+
+      - CV (``std / mean``) <= 0.20, OR
+      - the absolute range ``(max - min)`` is small in absolute terms
+        (the metric is genuinely noisy *and* the noise is a small
+        fraction of the metric scale).
+
+    The second clause matters for metrics like TTL recall that sit
+    near zero — small absolute changes look like huge CVs even when
+    the policy is consistently terrible.
+    """
     if not values:
         return StabilityReport(
             metric=metric_name,
             values=[],
             mean=0.0,
+            median=0.0,
             std_dev=0.0,
+            min_value=0.0,
+            max_value=0.0,
             coefficient_of_variation=0.0,
             stable=True,
         )
     mean = statistics.fmean(values)
+    median = statistics.median(values)
     std = statistics.pstdev(values) if len(values) > 1 else 0.0
     cv = abs(std / mean) if mean != 0 else 0.0
+    rng = max(values) - min(values)
+    # Threshold: a metric is "stable enough" if either CV is small,
+    # OR the absolute range is small. The 0.10 cutoff was picked by
+    # hand against the benchmark data: policies that genuinely differ
+    # across seeds (FIFO under recency_biased) have ranges of 0.15+
+    # even when CV looks OK, while metric floors (TTL near 0.20) have
+    # genuine absolute noise that hovers around 0.10. The threshold
+    # means: "if the metric varies by more than 10 points on the 0-1
+    # scale across seeds, flag it."
+    stable = cv <= 0.20 or rng <= 0.10
     return StabilityReport(
         metric=metric_name,
-        values=values,
+        values=list(values),
         mean=mean,
+        median=median,
         std_dev=std,
+        min_value=min(values),
+        max_value=max(values),
         coefficient_of_variation=cv,
-        stable=cv <= 0.20,
+        stable=stable,
     )
 
 
@@ -198,9 +238,11 @@ def print_comparison_table(
     for name in sorted(stability):
         s = stability[name]
         marker = "✓" if s.stable else "✗ UNSTABLE"
+        range_str = f"[{s.min_value:.4f}, {s.max_value:.4f}]" if s.values else "—"
         print(
-            f"  {name:<24} mean={s.mean:>8.4f}  std={s.std_dev:>8.4f}  "
-            f"cv={s.coefficient_of_variation:>6.2%}  {marker}"
+            f"  {name:<32} mean={s.mean:>8.4f}  median={s.median:>8.4f}  "
+            f"std={s.std_dev:>8.4f}  cv={s.coefficient_of_variation:>6.2%}  "
+            f"range={range_str}  {marker}"
         )
     print("=" * 88)
 
