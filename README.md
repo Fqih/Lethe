@@ -69,30 +69,109 @@ inspect after the fact, not something that just happens.
 All the tunable constants: half-life, thresholds, weights, grace period,
 live in one `DecayConfig` object. Nothing is hardcoded elsewhere.
 
-## Benchmark: 30 simulated days, three policies
+## Benchmark: 30 simulated days, all six retention policies
 
-Averaged over 3 random seeds ([full numbers here](benchmark/RESULTS.md)):
+Averaged over 3 random seeds, default workload
+([full numbers here](benchmark/RESULTS.md)):
 
-| Metric                 | Lethe          | Naive (store everything) | FIFO (cap 100) |
-| ---------------------- | -------------- | ------------------------ | -------------- |
-| Final store size       | 143 ± 2        | 184 ± 1                  | 100 (cap)      |
-| Held-out recall @ 1    | 0.789 ± 0.016  | 0.800 ± 0.000            | 0.467 ± 0.072  |
-| Held-out recall @ 5    | 0.932 ± 0.024  | 0.907 ± 0.029            | 0.708 ± 0.052  |
-| False-forget rate      | 0.211 ± 0.016  | 0.200 ± 0.000            | 0.533 ± 0.072  |
-| Mean retrieval latency | 1.88 ± 0.08 ms | 2.17 ± 0.06 ms           | 1.65 ± 0.01 ms |
+### Aggregate table — all policies side by side
 
-The comparison worth paying attention to is Lethe against FIFO. The FIFO cap
-here is set deliberately below where Lethe settles on its own (100 vs 143):
-otherwise FIFO never evicts anything and the comparison is meaningless. Even
-at that smaller size, FIFO loses more than twice as many durable facts as
-Lethe does. "Drop the oldest thing" sounds like a reasonable policy until you
-realize age has nothing to do with importance.
+| Metric                 | Naive          | FIFO (100)    | LRU (100)     | LFU (100)     | TTL (7 d)      | LIFO (100)    | **Lethe**      |
+| ---------------------- | -------------- | ------------- | ------------- | ------------- | -------------- | ------------- | -------------- |
+| Final store size       | 184 ± 1        | 100           | 100           | 100           | 33 ± 1         | 100           | **143 ± 2**    |
+| Held-out recall @ 1    | **0.800**      | 0.467 ± 0.072 | 0.711 ± 0.047 | 0.778 ± 0.016 | 0.189 ± 0.016  | **0.800**     | 0.789 ± 0.016  |
+| Held-out recall @ 5    | 0.900          | 0.544 ± 0.096 | 0.800 ± 0.027 | 0.878 ± 0.016 | 0.200 ± 0.027  | 0.922 ± 0.016 | **0.956 ± 0.016** |
+| False-forget rate      | **0.200**      | 0.533 ± 0.072 | 0.300 ± 0.047 | 0.222 ± 0.016 | 0.811 ± 0.016  | **0.200**     | 0.211 ± 0.016  |
+| Mean latency (ms)      | 2.21 ± 0.04    | 1.81 ± 0.06   | 1.81 ± 0.04   | 1.80 ± 0.05   | 0.87 ± 0.03    | 1.79 ± 0.04   | 1.99 ± 0.06    |
+
+### Visual comparison — final store size vs false-forget rate
+
+Each policy's marker position reflects the *combined* efficiency/quality
+trade-off: lower-left is better (smaller index, fewer forgotten facts).
+
+```
+                  False-forget rate
+                  0.10   0.20   0.30   0.40   0.50   0.60   0.70   0.80   0.90
+                  ┌──────┬──────┬──────┬──────┬──────┬──────┬──────┬──────┐
+Final store size  │                                                          │
+                  │                                                          │
+       50  ────── │                              ★ TTL (33, 0.81)             │
+                  │                                                          │
+       90  ────── │                                                          │
+                  │                                                          │
+      100  ────── │            ★ LIFO   ★ LFU         ★ FIFO       ★ LRU     │
+                  │            (100,    (100,        (100,         (100,     │
+                  │            0.20)    0.22)         0.53)         0.30)     │
+      110  ────── │                                                          │
+                  │                                                          │
+      130  ────── │                                                          │
+                  │                                                          │
+      140  ────── │            ★ Lethe (143, 0.21)                          │
+                  │                  (default)                               │
+      150  ────── │                                                          │
+                  │                                                          │
+      180  ────── │  ★ Naive (184, 0.20)                                     │
+                  │                                                          │
+                  └──────┴──────┴──────┴──────┴──────┴──────┴──────┴──────┘
+```
+
+Reading the chart:
+- **Lower-left is better**. TTL is the worst (high false-forget despite smallest index). FIFO is the worst bounded policy on this workload.
+- **Lethe lives in the sweet spot**: 22% smaller than Naive with effectively the same false-forget rate.
+- **LIFO and Naive happen to coincide** on false-forget in this workload because the durable facts were captured first (see "Which policy should I use?" below for the caveat).
+
+### Visual comparison — recall @ 1 by policy
+
+Higher is better. Naive and LIFO are tied for the top; TTL is the worst.
+
+```
+Policy    Recall@1   Bar (each █ = 0.05 R@1)
+─────────────────────────────────────────────────────────────────────────────
+Naive     0.800      ████████████████
+LIFO      0.800      ████████████████
+Lethe     0.789      ███████████████▏
+LFU       0.778      ███████████████
+LRU       0.711      ██████████████▍
+FIFO      0.467      █████████▍
+TTL       0.189      ███▊
+```
+
+### Visual comparison — false-forget rate by policy
+
+Lower is better. Naive and LIFO tie for the lowest; TTL is by far the worst.
+
+```
+Policy    False-forget   Bar (each █ = 0.05 false-forget)
+─────────────────────────────────────────────────────────────────────────────
+TTL       0.811          ████████████████▏
+FIFO      0.533          ██████████▌
+LRU       0.300          ██████
+LFU       0.222          ████▌
+Lethe     0.211          ████▏
+LIFO      0.200          ████
+Naive     0.200          ████
+```
+
+### Sub-scenario results (full tables in `benchmark/RESULTS.md`)
+
+The benchmark also ran three labeled sub-scenarios. The headlines:
+
+- **Durable-fact-heavy** (every fact queried every day): LRU/LFU/LIFO all
+  match Naive (R@1 0.800). Lethe wins on R@5 (0.947) and has the
+  smallest index (118.7 ± 3.4).
+- **Recency-biased** (queries focus on recently captured items): LIFO and
+  Naive tie at 0.800 R@1 because durable facts are old. LRU suffers
+  (0.622) — its signal is noisy when access recency doesn't correlate
+  with importance.
+- **High-frequency-skew** (one fact queried 10×/day): LFU matches Lethe
+  (0.789 R@1). LFU is the right call for hot-item workloads.
 
 One caveat worth stating plainly: these numbers come from a synthetic
 benchmark using a lightweight hash-based embedder for deterministic testing,
-not a production embedding model. The relative ordering between the three
-approaches is the part I'd stand behind; treat the absolute numbers as
-directional.
+not a production embedding model. The **relative ordering between policies
+is what I'd stand behind**; treat the absolute numbers as directional.
+Sample size is **n=3 seeds** per (policy, workload) — see RESULTS.md for
+the full stability report and the sub-scenario metrics that exceed CV=20%.
 
 Run it yourself:
 
