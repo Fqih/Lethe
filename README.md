@@ -181,6 +181,151 @@ Early and still rough in places. Built to explore what selective memory could
 look like for long-running agents, not a hardened production library yet.
 Issues and PRs welcome.
 
+## Which policy should I use?
+
+Lethe ships with six retention policies. The benchmark
+([benchmark/RESULTS.md](benchmark/RESULTS.md)) ran all six across
+four workloads (default, durable_heavy, recency_biased,
+high_freq_skew) over 3 seeds. Every recommendation below is backed
+by a number in the tables there.
+
+### `Lethe` (default — score-decay with consolidation)
+
+What it does: items get an initial importance score on capture,
+decay over time on an exponential half-life, get reinforced when
+retrieved, and the daily consolidation pass promotes durable
+items to long-term, demotes decayed items to cold, merges
+near-duplicates, and prunes cold items past their grace period.
+
+**Recommended for**: any general-purpose agent. This is the default
+because the benchmark shows it ties Naive on recall while staying
+~22% smaller and ~10% faster (aggregate workload: 0.789 R@1 vs
+Naive's 0.800, 143-item index vs 184).
+
+**Evidence** ([RESULTS.md](benchmark/RESULTS.md) aggregate table):
+Lethe 0.789 ± 0.016 R@1, 0.211 ± 0.016 false-forget, 1.99 ± 0.06 ms
+latency.
+
+### `FIFOPolicy`
+
+What it does: evicts the oldest-captured item first.
+
+**Recommended against for general use**. The benchmark makes the
+case clearly: at a 100-item cap (smaller than Lethe's natural
+143), FIFO forgets 53% of durable facts while Lethe forgets
+21% — a 2.5× gap *in favor of the larger index*. Even on the
+durable_heavy workload where every fact is queried constantly,
+FIFO still loses 49% of facts to eviction.
+
+**Where it might be OK**: ephemeral caches where age genuinely
+correlates with irrelevance and you don't have access signals.
+
+**Evidence**: 0.467 ± 0.072 R@1 (aggregate), 0.511 ± 0.058 R@1
+(durable_heavy), 0.533 ± 0.072 false-forget (aggregate).
+
+### `LRUPolicy`
+
+What it does: evicts the least-recently-accessed item first.
+
+**Recommended for**: read-heavy caches where hot items are queried
+repeatedly (recent accesses matter more than creation order).
+Outperforms FIFO on every workload because it uses a real signal
+the workload produces.
+
+**Caveat**: under recency-biased workloads where everything gets
+touched occasionally, the LRU signal is noisy. R@1 drops from
+0.711 (aggregate) to 0.622 (recency_biased).
+
+**Evidence**: 0.711 ± 0.047 R@1 (aggregate), 0.622 ± 0.047 R@1
+(recency_biased), 0.300 ± 0.047 false-forget (aggregate).
+
+### `LFUPolicy`
+
+What it does: evicts the least-frequently-accessed item first.
+
+**Recommended for**: workloads with a stable set of "hot" items
+that get queried over and over (e.g., a knowledge base for a
+specific domain). LFU matches Naive on R@5 under high_freq_skew
+(0.954 vs Naive's 0.958) — frequency tracking is the right signal
+when a few items dominate the access pattern.
+
+**Caveat**: ties broken by age, so cold items in the long tail of
+the access distribution still get evicted. Worst-case false-forget
+of the bounded policies that don't filter on time.
+
+**Evidence**: 0.778 ± 0.016 R@1 (aggregate), 0.789 ± 0.016 R@1
+(high_freq_skew), 0.222 ± 0.016 false-forget (aggregate).
+
+### `TTLPolicy`
+
+What it does: hard expiry after `max_age_seconds`, regardless of
+access count or importance.
+
+**Recommended for**: compliance-sensitive deployments where
+memory must be gone after a fixed time no matter how important
+it scored (e.g., GDPR-style "right to be forgotten" with a hard
+deadline). The benchmark shows the cost; the use case is
+explicitly time-bounded.
+
+**Not recommended for**: any workload with durable facts older
+than the TTL window. The benchmark uses a 7-day TTL on a 30-day
+simulation; every fact older than a week gets dropped, and TTL
+ends up with the worst false-forget rate (0.81 aggregate).
+
+**Evidence**: 0.189 ± 0.016 R@1 (aggregate), 0.244 ± 0.057 R@1
+(durable_heavy), 0.811 ± 0.016 false-forget (aggregate).
+
+### `LIFOPolicy`
+
+What it does: evicts the newest-captured item first.
+
+**Documented as the outlier/niche case, not a general
+recommendation**. The benchmark includes it because it's the
+natural counterpart to FIFO, but LIFO's behavior is path-dependent
+on capture order: it matches Naive on the default workload
+because durable facts were captured first (and LIFO preserves
+older items), but it would do the opposite on a workload where
+new durable facts arrive late. Don't reach for it unless you've
+verified your workload's capture order.
+
+**Evidence**: 0.800 ± 0.000 R@1 (aggregate — looks great, by
+accident of the benchmark's capture order); comparable false-forget
+to Naive on aggregate. The recency_biased workload shows it can
+match Naive too. **The benchmark can't construct a workload that
+disadvantages LIFO without artificially reordering captures**, so
+the apparent win is real but circumstantial.
+
+### `PinnedOverlay`
+
+Not a policy — a wrapper around any of the above. Pin specific
+items (by id, by tag, or any other predicate) so they survive
+eviction regardless of what the base policy decides. Useful for
+"this user's stated identity must never be evicted" or "these
+configuration values are permanent."
+
+**Evidence**: integration test in
+`tests/test_store_retention.py::test_pinned_overlay_protects_pinned_items_through_consolidation`
+— a pinned item survives multiple consolidation passes even
+under tight capacity pressure.
+
+### Choosing between policies in practice
+
+| Workload                                  | First choice | Avoid         |
+| ----------------------------------------- | ------------ | ------------- |
+| General-purpose agent                     | Lethe        | TTL           |
+| Read-heavy knowledge base                  | LFU          | FIFO          |
+| Compliance with a hard deadline           | TTL          | (any other)   |
+| Hot items dominate the access pattern      | LFU          | LIFO, FIFO    |
+| Long-tail access with frequent warm-up     | LRU          | TTL           |
+| Items must never be evicted, full stop     | PinnedOverlay(any) | —        |
+
+The defaults of `MemoryStore(decay_config=DecayConfig())` give you
+Lethe. If you know your workload, swap in a different
+`retention_policy=` and (for capacity-based policies) a
+`capacity=`. The benchmark script in `benchmark/run_benchmark.py`
+runs all of them against your scenario in one shot — copy it as a
+starting point for tuning.
+
 ## License
 
 MIT: see [LICENSE](LICENSE).

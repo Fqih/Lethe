@@ -36,10 +36,8 @@ just run.
 from __future__ import annotations
 
 import sys
-import time
-from collections import Counter, deque
+from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Make the in-repo ``lethe`` package importable when run as a script.
@@ -47,7 +45,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from lethe import (
+from lethe import (  # noqa: E402
     DecayConfig,
     HashFakeEmbedder,
     InMemoryBackend,
@@ -55,17 +53,15 @@ from lethe import (
     cosine_similarity,
 )
 
-from benchmark.simulate import (
-    FACTS,
-    NOISE_POOL,
+from benchmark.simulate import (  # noqa: E402
     build_scenario,
-    run_simulation,
 )
 
 
 # ---------------------------------------------------------------------------
 # Three "agents" — same interface, different memory policies
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class AgentTurn:
@@ -217,10 +213,7 @@ def _agent_satisfies_protocol(agent: Condition) -> bool:
     """The agents here are simpler than benchmark.simulate.Condition —
     they only need remember / recall / tick_day. We duck-type instead
     of inheriting."""
-    return all(
-        hasattr(agent, m)
-        for m in ("remember", "recall", "tick_day", "size")
-    )
+    return all(hasattr(agent, m) for m in ("remember", "recall", "tick_day", "size"))
 
 
 def _print_day_banner(day: int) -> None:
@@ -244,9 +237,7 @@ def _drive_one_day(agent: Condition, scenario_day: list) -> AgentTurn:
     return agent.tick_day(len(scenario_day))
 
 
-def _final_recall_check(
-    agents: list[Condition], scenario
-) -> None:
+def _final_recall_check(agents: list[Condition], scenario) -> None:
     """For each agent, ask every ground-truth question one more time."""
     print()
     print("=" * 78)
@@ -265,8 +256,8 @@ def _final_recall_check(
             if fact.content in top_contents[:5]:
                 r5 += 1
         print(
-            f"  {agent.name:<8} R@1 = {r1}/{n} ({r1/n:>5.1%})   "
-            f"R@5 = {r5}/{n} ({r5/n:>5.1%})   "
+            f"  {agent.name:<8} R@1 = {r1}/{n} ({r1 / n:>5.1%})   "
+            f"R@5 = {r5}/{n} ({r5 / n:>5.1%})   "
             f"store = {agent.size()}"
         )
 

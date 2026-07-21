@@ -24,7 +24,6 @@ added.
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -108,6 +107,7 @@ class ForgetLog(ABC):
 # ---------------------------------------------------------------------------
 # In-memory implementation (default)
 # ---------------------------------------------------------------------------
+
 
 class InMemoryForgetLog(ForgetLog):
     """A list-backed ForgetLog. Default; zero dependencies, lost on restart."""

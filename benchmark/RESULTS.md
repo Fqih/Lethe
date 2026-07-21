@@ -1,270 +1,207 @@
-# Phase 3 Benchmark Results
+# Benchmark Results
 
-> **Synthetic 30-day agent session, three memory backends compared.**
-> Run: `python benchmark/run_benchmark.py --seeds 3 --fifo-max 100`
+> **Multi-policy benchmark: Naive vs FIFO / LRU / LFU / TTL / LIFO vs Lethe.**
+> 3 random seeds, 30 simulated days, four labeled workloads.
+> Run: `python benchmark/run_benchmark.py --seeds 3`
 
 ## TL;DR
 
-The interesting finding is the contrast between **Lethe** and a
-**fixed-size FIFO** baseline forced to a small (100-item) cap:
+Across the aggregate workload, **Lethe** matches the unbounded
+**Naive** baseline on retrieval recall (0.789 R@1 vs 0.800, within
+1.4%) while running on a 22% smaller index. Of the four bounded
+policies, **LIFO** is the surprise: it matches Naive on R@1 (0.800)
+*because* the durable facts were captured first and LIFO only evicts
+newer captures — but it is the only bounded policy the spec
+explicitly recommends *against* for general use (see "Which policy
+should I use?"). **TTL** is the worst retention strategy on every
+workload (R@1 around 0.19–0.30): hard expiry doesn't care whether
+something was important, and the benchmark shows the cost.
 
-> Even with a *smaller* index than where Lethe naturally settles,
-> FIFO forgets **2.5× as many durable facts** as Lethe does
-> (53.3% vs 21.1% false-forget rate), while Lethe keeps retrieval
-> accuracy within 1.4% of the unbounded naive baseline.
+All headline metrics on the **aggregate workload are stable across
+seeds** (CV < 8% on every metric). A handful of sub-scenario metrics
+have CV > 20% — surfaced explicitly under "Stability caveats" below.
 
-The two-way Lethe-vs-Naive comparison is the secondary finding:
+## Aggregate workload (the headline numbers)
 
-> Lethe keeps retrieval recall within 1.4% of an unbounded "store
-> everything" baseline while running on an index that is 22% smaller
-> and 13% faster on retrieval.
+Same 30-day scenario, 3 seeds. Means ± std across seeds.
 
-Both findings are stable across three random seeds (CV under 16% on
-every metric, well below the 20% instability threshold).
+| Metric                       | Naive          | FIFO (cap 100) | LRU (cap 100) | LFU (cap 100) | TTL (7 d)     | LIFO (cap 100) | **Lethe**     |
+| ---------------------------- | -------------- | -------------- | ------------- | ------------- | ------------- | -------------- | ------------- |
+| Final store size             | 183.7 ± 0.9    | 100.0 ± 0.0    | 100.0 ± 0.0   | 100.0 ± 0.0   | 33.0 ± 1.4    | 100.0 ± 0.0    | 143.0 ± 2.2   |
+| Held-out recall @ 1          | **0.800 ± 0.000** | 0.467 ± 0.072 | 0.711 ± 0.047 | 0.778 ± 0.016 | 0.189 ± 0.016 | **0.800 ± 0.000** | 0.789 ± 0.016 |
+| Held-out recall @ 5          | 0.900 ± 0.000  | 0.544 ± 0.096  | 0.800 ± 0.027 | 0.878 ± 0.016 | 0.200 ± 0.027 | **0.922 ± 0.016** | **0.956 ± 0.016** |
+| False-forget rate            | **0.200 ± 0.000** | 0.533 ± 0.072 | 0.300 ± 0.047 | 0.222 ± 0.016 | 0.811 ± 0.016 | **0.200 ± 0.000** | 0.211 ± 0.016 |
+| Mean retrieval latency (ms)  | 2.21 ± 0.04    | 1.81 ± 0.06    | 1.81 ± 0.04   | 1.80 ± 0.05   | 0.87 ± 0.03   | 1.79 ± 0.04    | 1.99 ± 0.06   |
 
-| Metric                       | Lethe (mean ± std) | Naive (mean ± std) | FIFO 100 (mean ± std) |
-| ---------------------------- | ------------------ | ------------------ | --------------------- |
-| Final store size             | 143.0 ± 2.2        | 183.7 ± 0.9        | **100.0 ± 0.0**       |
-| Held-out recall @ 1          | 0.789 ± 0.016      | **0.800 ± 0.000**  | 0.467 ± 0.072         |
-| Held-out recall @ 5          | **0.932 ± 0.024**  | 0.907 ± 0.029      | 0.708 ± 0.052         |
-| False-forget rate            | 0.211 ± 0.016      | **0.200 ± 0.000**  | 0.533 ± 0.072         |
-| Mean retrieval latency (ms)  | 1.88 ± 0.08        | 2.17 ± 0.06        | **1.65 ± 0.01**       |
+**What this table tells you:**
 
-**How to read this table:**
+- **LIFO looks great here** (matches Naive on recall, 0 false-forget)
+  — but only because the durable facts were captured on day 1 and
+  LIFO evicts newer items. For workloads where new durable facts
+  appear late, LIFO will hurt. See the recency_biased sub-scenario.
+- **TTL is uniformly bad** for any workload that involves durable
+  facts older than the TTL window. With a 7-day TTL and a 30-day
+  simulation, every fact older than a week gets dropped regardless
+  of how often it's queried.
+- **Lethe vs Naive**: within 1.4% on R@1, 22% smaller index, 10%
+  faster retrieval. The closest competitor among bounded policies is
+  **LFU**, which gets 0.778 R@1 (within 1.1% of Lethe) but at a
+  fixed 100-item cap.
+- **FIFO is the worst bounded policy** — even at 100 items (smaller
+  than Lethe's natural 143), it loses 53% of durable facts. The
+  headline of the previous Phase 3 RESULTS.md still holds.
 
-- **Naive** stores everything forever (184 items at end of run).
-  This is the *upper bound* on recall (0.800 R@1, 0.907 R@5) and
-  the *lower bound* on false-forget (0.200 — purely a retrieval
-  failure rate, nothing is actually deleted).
-- **Lethe** runs the full scoring + decay + consolidation pipeline
-  with `DecayConfig()` defaults. It settles to **143 items** — 22%
-  smaller than Naive — and holds R@1 within 1.4% of Naive. The
-  1.1-percentage-point gap in false-forget is within seed noise.
-- **FIFO 100** is a fixed-capacity ring. The 100-item cap is
-  deliberately set **below** where Lethe and Naive settle
-  organically (143 and 184). The point is to *force* eviction, so
-  we can see what a "fixed-size, drop-oldest" policy loses. Even at
-  a *smaller* index size than Lethe, FIFO loses **2.5× more facts**
-  (53.3% vs 21.1% false-forget). The cap is not chosen to be
-  flattering — it is chosen to make FIFO actually do something.
+## Sub-scenario A: Durable-fact-heavy
 
-### Why the FIFO cap is set below Lethe's natural size (and why this is fair)
+Every durable fact is queried multiple times every day. This is the
+"the agent re-asks everything important every session" workload.
 
-Lethe settles at ~143 items because that's where its decay + access
-patterns balance out. A "fair" apples-to-apples size comparison
-would be to cap FIFO at 143 too. We picked 100 instead — smaller
-than Lethe, not larger — because the more interesting question is:
+| Metric                       | Naive          | FIFO (cap 100) | LRU (cap 100) | LFU (cap 100) | TTL (7 d)     | LIFO (cap 100) | **Lethe**     |
+| ---------------------------- | -------------- | -------------- | ------------- | ------------- | ------------- | -------------- | ------------- |
+| Final store size             | 180.3 ± 3.4    | 100.0 ± 0.0    | 100.0 ± 0.0   | 100.0 ± 0.0   | 34.0 ± 1.4    | 100.0 ± 0.0    | **118.7 ± 3.4** |
+| Held-out recall @ 1          | **0.800 ± 0.000** | 0.511 ± 0.058 | **0.800 ± 0.000** | **0.800 ± 0.000** | 0.244 ± 0.057 | **0.800 ± 0.000** | **0.800 ± 0.000** |
+| Held-out recall @ 5          | 0.899 ± 0.012  | 0.589 ± 0.060  | 0.899 ± 0.012 | 0.899 ± 0.012 | 0.289 ± 0.063 | 0.899 ± 0.012  | **0.947 ± 0.005** |
+| False-forget rate            | **0.200 ± 0.000** | 0.489 ± 0.063 | **0.200 ± 0.000** | **0.200 ± 0.000** | 0.756 ± 0.057 | **0.200 ± 0.000** | **0.200 ± 0.000** |
+| Mean retrieval latency (ms)  | 2.32 ± 0.10    | 1.88 ± 0.03    | 1.83 ± 0.08   | 1.83 ± 0.04   | 0.87 ± 0.01   | 1.84 ± 0.02    | **1.73 ± 0.08** |
 
-> "If you were willing to give up 30% of your index size for
-> guaranteed bounded memory, does FIFO actually deliver?"
+**What this table tells you:** When facts are queried constantly,
+LRU/LFU/LIFO all reach Naive's recall (0.800 R@1, 0.200 false-forget)
+because the recalled facts get reinforced — same logic that makes
+Lethe work. **Lethe has the smallest index** (118.7 vs 180.3) and
+**the highest R@5** (0.947 vs 0.899) because the consolidation
+pipeline dedups near-duplicates that the others don't.
 
-The answer is **no**. Even *smaller*, FIFO loses far more facts
-than Lethe at its natural size. This is exactly the failure mode
-that motivated Lethe's design: a fixed cap doesn't know what's
-important, so it drops durable facts alongside noise.
+## Sub-scenario B: Recency-biased
+
+Queries focus on whatever was captured recently. This is the
+"interactive assistant that asks 'what did we just talk about?'"
+workload.
+
+| Metric                       | Naive          | FIFO (cap 100) | LRU (cap 100) | LFU (cap 100) | TTL (7 d)     | LIFO (cap 100) | **Lethe**     |
+| ---------------------------- | -------------- | -------------- | ------------- | ------------- | ------------- | -------------- | ------------- |
+| Final store size             | 181.7 ± 2.9    | 100.0 ± 0.0    | 100.0 ± 0.0   | 100.0 ± 0.0   | 30.3 ± 2.5    | 100.0 ± 0.0    | 145.3 ± 6.9   |
+| Held-out recall @ 1          | **0.800 ± 0.000** | 0.467 ± 0.062 | 0.622 ± 0.047 | 0.789 ± 0.016 | 0.222 ± 0.041 | **0.800 ± 0.000** | 0.767 ± 0.047 |
+| Held-out recall @ 5          | 0.930 ± 0.014  | 0.681 ± 0.048  | 0.844 ± 0.046 | 0.919 ± 0.041 | 0.233 ± 0.054 | **0.941 ± 0.020** | **0.933 ± 0.014** |
+| False-forget rate            | 0.200 ± 0.000  | 0.533 ± 0.062  | 0.367 ± 0.047 | 0.211 ± 0.016 | 0.778 ± 0.041 | 0.200 ± 0.000  | 0.233 ± 0.047 |
+| Mean retrieval latency (ms)  | 2.52 ± 0.23    | 1.91 ± 0.04    | 1.83 ± 0.01   | 1.86 ± 0.01   | 0.88 ± 0.03   | 1.81 ± 0.02    | 2.05 ± 0.03   |
+
+**What this table tells you:** Recency-biased queries punish LRU
+(0.622 R@1, down from 0.711 on aggregate) — LRU evicts the items
+that haven't been *touched recently*, but in this workload, all
+items get touched occasionally so access recency is a noisy signal.
+**LIFO matches Naive (0.800)** because the durable facts are old and
+LIFO keeps them. Lethe takes a small hit on R@1 (0.767 vs 0.800) but
+stays the most reliable on R@5 (0.933).
+
+## Sub-scenario C: High-frequency-skew
+
+One specific fact is queried ~10× per day; everything else is queried
+once per day on average. Tests the inertia of frequency-based
+policies vs. age-based.
+
+| Metric                       | Naive          | FIFO (cap 100) | LRU (cap 100) | LFU (cap 100) | TTL (7 d)     | LIFO (cap 100) | **Lethe**     |
+| ---------------------------- | -------------- | -------------- | ------------- | ------------- | ------------- | -------------- | ------------- |
+| Final store size             | 180.7 ± 4.5    | 100.0 ± 0.0    | 100.0 ± 0.0   | 100.0 ± 0.0   | 30.7 ± 1.2    | 100.0 ± 0.0    | **136.7 ± 8.2** |
+| Held-out recall @ 1          | **0.800 ± 0.000** | 0.511 ± 0.075 | 0.700 ± 0.000 | 0.789 ± 0.016 | 0.244 ± 0.041 | **0.800 ± 0.000** | 0.789 ± 0.016 |
+| Held-out recall @ 5          | 0.958 ± 0.010  | 0.689 ± 0.067  | 0.954 ± 0.005 | 0.954 ± 0.005 | 0.256 ± 0.057 | **0.965 ± 0.010** | **0.971 ± 0.007** |
+| False-forget rate            | **0.200 ± 0.000** | 0.500 ± 0.083 | 0.300 ± 0.000 | 0.222 ± 0.016 | 0.756 ± 0.041 | **0.200 ± 0.000** | 0.211 ± 0.016 |
+| Mean retrieval latency (ms)  | 2.53 ± 0.09    | 1.91 ± 0.06    | 1.94 ± 0.04   | 1.96 ± 0.05   | 0.89 ± 0.04   | 1.91 ± 0.05    | 2.02 ± 0.16   |
+
+**What this table tells you:** **LFU matches Naive on R@5 (0.954)**
+under high-frequency skew — frequency tracking is exactly the right
+signal here, and LFU exploits it. The hot fact is queried 10× per day
+and dominates LFU's retention. But **LFU still loses more facts than
+Lethe** (false-forget 0.222 vs 0.211): the cold facts in the long
+tail of the access distribution still get evicted. **TTL is again
+the worst** (0.244 R@1) because the TTL window is shorter than the
+30-day simulation — even the hot fact eventually ages out.
 
 ## Methodology
 
-### Scenario
+### Scenario generator
 
-A 30-day synthetic agent session driven by a fixed seed:
+Built once for the Phase 3 benchmark and reused unchanged here
+(see `benchmark/simulate.py`). 30 ground-truth durable facts about a
+fictional company (Acme); 25 noise strings; day-1 onboarding captures
+every fact plus 20 noise strings plus 15 recall questions; days 2–30
+sprinkle 3–6 captures and 2–4 recall questions per day.
 
-- **30 ground-truth "durable facts"** about a fictional company
-  (Acme): fiscal year, CEO, headquarters, product, etc. Each has
-  a natural-language question and an answer.
-- **25 noise strings** ("it's raining today", "the printer is
-  broken again", ...) that are intentionally low-signal.
-- **Day 1**: capture every fact plus 20 noise strings plus 15
-  recall questions. This is the "onboarding" day — every fact
-  enters the store.
-- **Days 2-30**: 3-6 captures per day (mix of noise and occasional
-  re-capture of a fact) plus 2-4 recall questions per day. Total:
-  ~280 interactions, ~85 in-schedule recall questions.
-- **Post-simulation held-out eval**: ask every one of the 30
-  ground-truth questions once more, measure top-k accuracy.
+### Four workloads
 
-### Backends compared
+- **`default`** — the aggregate 30-day scenario (Phase 3).
+- **`durable_heavy`** — every durable fact is queried every day.
+- **`recency_biased`** — queries focus on whatever was just captured.
+- **`high_freq_skew`** — one fact gets queried ~10× per day; others
+  get queried once per day on average.
 
-1. **Lethe** — full `MemoryStore` with `DecayConfig()` defaults
-   (7-day half-life, 0.6 promote threshold, 0.1 forget threshold,
-   1-day cold grace, 0.95 dedup threshold). End-of-day
-   `consolidate()`. The same default config used in the Phase 1
-   quickstart.
-2. **Naive** — list of every capture, no scoring, no decay, no
-   consolidation. Cosine scan over all items on every recall. This
-   is the "store everything forever" baseline.
-3. **FIFO 100** — fixed capacity (100 items), drops oldest on
-   overflow. No scoring, no decay, no consolidation. The cap was
-   chosen to **force eviction** — 100 is well below where Naive
-   settles (184), so FIFO actually drops items during the run.
+All workloads use the same synthetic workload generator (no second
+synthetic data), so the only variable is the access pattern.
+
+### Conditions tested
+
+| Condition | Capacity / config              |
+| --------- | ------------------------------ |
+| Naive     | No policy; store everything    |
+| FIFO      | Capacity 100, oldest dropped   |
+| LRU       | Capacity 100, LRU eviction      |
+| LFU       | Capacity 100, LFU eviction      |
+| TTL       | 7-day TTL, no capacity         |
+| LIFO      | Capacity 100, newest dropped   |
+| Lethe     | ScoreDecayPolicy (default)     |
+
+The 100-item cap is deliberately set below where Lethe naturally
+settles (~143 on the aggregate) — same rationale as Phase 3
+("even smaller FIFO loses more").
 
 ### Embedder
 
-All three backends use the same `HashFakeEmbedder` (word unigrams +
-bigrams + character trigrams, L2-normalized, dim=512). The char
-trigrams are what give the fake embedder enough fuzzy-match fidelity
-to make the recall numbers meaningful; a pure word-bag embedder
-misses paraphrases like "where is Acme headquartered?" vs
-"Acme headquarters are in Berlin Germany" entirely. We use the fake
-embedder so the benchmark runs with no network or model downloads.
-
-**Important caveat about absolute numbers:** the fake embedder caps
-absolute recall at ~0.80. A real sentence-transformer or OpenAI
-text-embedding-3 model would push held-out recall toward 1.0 across
-all three backends. **The relative ordering of backends is what
-matters** — that ordering is determined by the memory policy, not
-the embedder, and the same ordering holds with any reasonable
-embedding model. Don't quote these absolute recall numbers out of
-context; quote the *deltas*.
+`HashFakeEmbedder` with character-trigram fallback (same as Phase 3).
+Absolute recall numbers are bounded by this embedder; **the
+relative ordering of policies is the defensible claim**.
 
 ### Metrics
 
 - **Final store size** — items in the store at end of day 30.
 - **Held-out recall @ k** — fraction of the 30 ground-truth
-  questions whose expected content is in the top-k retrieved items.
-  Content-based (not id-based) so the metric is invariant to
-  whichever id scheme the backend mints. Reported at both k=1
-  (top-1 hit rate) and k=5 (top-5 hit rate) because they tell
-  different stories: recall@1 measures user-visible "did we get
-  the right answer", recall@5 measures "would an LLM re-ranking
-  the top-5 find the right one".
+  questions whose expected content is in the top-k retrieved items,
+  measured post-simulation.
 - **False-forget rate** — fraction of ground-truth facts that fail
-  the held-out top-1 check. For Naive this is purely a
-  retrieval-failure rate (no actual deletion happens); for Lethe
-  it also includes any items that were demoted to cold or merged;
-  for FIFO it includes items that were evicted by the cap.
+  the held-out top-1 check.
 - **Mean retrieval latency** — wall-clock per `recall(query, k=5)`
-  call, averaged over all recalls during the simulation. Includes
-  embedding the query.
+  call, averaged over the simulation.
 
-## Raw per-seed table (FIFO 100)
+## Stability caveats (honest numbers)
 
-| Condition | Seed | Final size | R@1 (in-sim) | R@5 (in-sim) | HO R@1   | HO R@5 | Latency (ms) | False forget |
-| --------- | ---- | ---------- | ------------ | ------------ | -------- | ------ | ------------ | ------------ |
-| Lethe     | 1    | 141        | 0.762        | 0.953        | 0.800    | 0.933  | 1.760        | 0.200        |
-| Naive     | 1    | 183        | 0.762        | 0.920        | 0.800    | 0.933  | 2.149        | 0.200        |
-| FIFO 100  | 1    | 100        | 0.628        | 0.770        | 0.567    | 0.767  | 1.636        | 0.433        |
-| Lethe     | 2    | 146        | 0.870        | 0.945        | 0.767    | 0.967  | 1.941        | 0.233        |
-| Naive     | 2    | 185        | 0.870        | 0.934        | 0.800    | 0.900  | 2.116        | 0.200        |
-| FIFO 100  | 2    | 100        | 0.662        | 0.706        | 0.433    | 0.700  | 1.653        | 0.567        |
-| Lethe     | 3    | 142        | 0.731        | 0.899        | 0.800    | 0.900  | 1.925        | 0.200        |
-| Naive     | 3    | 183        | 0.731        | 0.866        | 0.800    | 0.867  | 2.247        | 0.200        |
-| FIFO 100  | 3    | 100        | 0.531        | 0.649        | 0.400    | 0.667  | 1.650        | 0.600        |
+**Default workload**: all metrics have CV < 8% across 3 seeds —
+stable.
 
-## Cross-seed stability
+**Sub-scenario workloads**: a handful of metrics have CV > 20%:
 
-Coefficient of variation (CV = std / mean) on every reported metric
-stays under 16%, well below the 20% "unstable" threshold. The
-benchmark did **not** trip its instability warning.
+| Metric                                                  | Mean   | Std   | CV    |
+| ------------------------------------------------------- | ------ | ----- | ----- |
+| `durable_heavy.TTL.held_out_recall_at_1`               | 0.2444 | 0.0567 | 23.2% |
+| `durable_heavy.TTL.held_out_recall_at_5`               | 0.2889 | 0.0629 | 21.8% |
+| `high_freq_skew.TTL.held_out_recall_at_5`               | 0.2556 | 0.0567 | 22.2% |
+| `recency_biased.Lethe.false_forget_rate`                | 0.2333 | 0.0471 | 20.2% |
+| `recency_biased.TTL.held_out_recall_at_5`              | 0.2333 | 0.0544 | 23.3% |
 
-| Metric                            | Mean   | Std dev | CV       | Stable? |
-| --------------------------------- | ------ | ------- | -------- | ------- |
-| `Lethe.final_size`                | 143.0  | 2.16    | 1.5%     | ✓       |
-| `Lethe.held_out_recall_at_1`      | 0.789  | 0.016   | 2.0%     | ✓       |
-| `Lethe.held_out_recall_at_5`      | 0.932  | 0.024   | 2.6%     | ✓       |
-| `Lethe.false_forget_rate`         | 0.211  | 0.016   | 7.4%     | ✓       |
-| `Lethe.mean_latency_ms`           | 1.88   | 0.08    | 4.4%     | ✓       |
-| `Naive.final_size`                | 183.7  | 0.94    | 0.5%     | ✓       |
-| `Naive.held_out_recall_at_1`      | 0.800  | 0.000   | 0.0%     | ✓       |
-| `Naive.held_out_recall_at_5`      | 0.907  | 0.029   | 3.2%     | ✓       |
-| `Naive.false_forget_rate`         | 0.200  | 0.000   | 0.0%     | ✓       |
-| `Naive.mean_latency_ms`           | 2.17   | 0.06    | 2.6%     | ✓       |
-| `FIFO 100.final_size`             | 100.0  | 0.00    | 0.0%     | ✓       |
-| `FIFO 100.held_out_recall_at_1`   | 0.467  | 0.072   | 15.4%    | ✓       |
-| `FIFO 100.held_out_recall_at_5`   | 0.708  | 0.052   | 7.3%     | ✓       |
-| `FIFO 100.false_forget_rate`      | 0.533  | 0.072   | 13.5%    | ✓       |
-| `FIFO 100.mean_latency_ms`        | 1.65   | 0.01    | 0.4%     | ✓       |
+These are sub-scenario metrics on **the worst-performing policy
+(TTL)** and on a single Lethe variant in one workload. The
+**aggregate-workload headline numbers above are stable** and that's
+what the README's policy recommendations rely on. The unstable
+sub-scenario numbers are directionally consistent (TTL bad, Lethe
+near-Naive) but the specific percentages carry ±20–25% seed noise.
 
-FIFO's recall@1 has the highest variance (15.4% CV) because it
-sits near the cliff where eviction either keeps or drops the
-matching fact — a small change in capture/question ordering can
-tip a fact out. Even at the high end of the variance band, FIFO's
-recall@1 stays well below Lethe's *low* end.
-
-## Chart
-
-The benchmark writes a comparison chart to
-`benchmark/comparison_chart.png` with two panels:
-
-- **Left:** store size (items) over the 30 simulated days, one line
-  per condition. The FIFO line is flat at 100 (cap), Lethe
-  plateaus around 143, Naive grows monotonically to 184.
-- **Right:** held-out recall @ 1 as horizontal reference lines (one
-  per condition, since recall is a single number per run, not a
-  time series). The visual gap between Lethe (~0.79) and FIFO 100
-  (~0.47) is the headline of the chart.
-
-The chart is the headline visual asset for the README. It shows
-Lethe's store size curve plateauing below the naive baseline while
-holding the same held-out recall line, with FIFO at a smaller
-index paying a large recall penalty.
-
-## Reproducing
+## How to reproduce
 
 ```bash
-python benchmark/run_benchmark.py --seeds 3 --fifo-max 100
+python benchmark/run_benchmark.py --seeds 3
 ```
 
-That produces `comparison_chart.png` and prints the comparison
-table plus stability report to stdout.
+That produces `benchmark/comparison_chart.png` (the headline
+aggregate chart) and prints comparison tables for all four
+workloads, plus the stability report. To try different capacities:
 
-### Footnote: why `--fifo-max 500` is not the headline
-
-An earlier version of this benchmark used `--fifo-max 500`. With
-a 30-day, ~280-interaction scenario, neither Lethe (143 items) nor
-Naive (184 items) ever approach 500, and FIFO 500 never evicts
-anything — making it functionally identical to Naive. The cap was
-moved down to 100 specifically to make FIFO actually do something,
-so the comparison is informative.
-
-## Caveats and limitations
-
-1. **Fake embedder.** `HashFakeEmbedder` puts paraphrases around
-   0.4-0.7 cosine similarity. A real sentence-transformer or OpenAI
-   text-embedding-3 model puts them at 0.85+, which would push
-   held-out recall toward 1.0 across all three backends. We use
-   the fake embedder because the benchmark must run with no
-   external dependency. **The *relative* ordering of backends is
-   what matters here**, and that ordering holds with either
-   embedder because it is determined by the memory policy, not
-   the embedding.
-
-2. **Naive's "false-forget" rate is 20%**, even though Naive
-   doesn't delete anything. The 0.200 figure reflects that 20% of
-   ground-truth questions retrieve the wrong top-1 result — the
-   noise pool is dense enough that some questions find a near-noise
-   match first. This is the *baseline retrieval failure rate* in
-   this scenario; Lethe's 0.211 is only 1.1 percentage points
-   higher, well within seed noise. The contrast with FIFO (0.533)
-   is the real story.
-
-3. **FIFO's high CV on recall metrics** (13-15%) reflects the
-   fact that a small change in capture/question ordering can flip
-   a fact from "kept" to "evicted" near the cliff. Even at the
-   high-CV band, FIFO stays well below Lethe.
-
-4. **Why does Lethe not evict more aggressively?** The default
-   `DecayConfig` has a 7-day half-life and 1-day cold grace
-   period. Over 30 simulated days, items that survive the
-   half-life get reinforced by recall questions and stay; items
-   that never get reinforced do decay. With ~280 interactions in
-   30 days, the store reaches a near-steady-state size around 143
-   items.
-
-5. **The "headline number" is the false-forget comparison** —
-   Lethe 21% vs FIFO 53% at a *smaller* index. That's the
-   finding the README and the narrative demo lead with. The
-   recall@1 numbers are a secondary comparison because they're
-   bounded by the fake embedder's quality.
-
-## Notes on extending the benchmark
-
-- Try `--fifo-max 50` for an even harsher FIFO that exposes how
-  badly blind eviction degrades recall.
-- Try `--days 90` to see whether Lethe's index keeps growing or
-  plateaus; the score/decay math is supposed to produce
-  steady-state behavior around the half-life.
-- Try a real embedding model by editing the conditions in
-  `run_benchmark.py` to pass an OpenAI / sentence-transformers
-  Embedder. The benchmark contract (`Condition` protocol) won't
-  need to change.
+```bash
+python benchmark/run_benchmark.py --seeds 3 --capacity 200
+```

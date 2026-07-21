@@ -1,32 +1,32 @@
-"""Phase 3 benchmark runner.
+"""Multi-policy benchmark runner (Phase 3 + DESIGN2.md §9).
 
-Compares three memory backends on the same synthetic 30-day session:
+Compares every registered retention policy on the same synthetic
+30-day session, across multiple seeds. Output: comparison table on
+stdout, stability report, and ``benchmark/comparison_chart.png``.
 
-  1. **Lethe** — full MemoryStore with decay + consolidation
-  2. **Naive** — store everything, no decay, no consolidation
-  3. **FIFO**  — fixed max size, oldest item dropped on overflow
+Conditions tested:
+  1. **Naive**   — store everything, no retention policy. Baseline.
+  2. **FIFO**    — fixed capacity (100 items), oldest item dropped
+                   on overflow. The original Phase 3 baseline.
+  3. **LRU**     — least-recently-accessed, capacity 100.
+  4. **LFU**     — least-frequently-accessed, capacity 100.
+  5. **TTL**     — items past ``max_age_seconds`` are evicted.
+  6. **LIFO**    — newest-captured-first, capacity 100.
+  7. **Lethe**   — score-decay with consolidation (default policy).
 
-Three conditions, multiple seeds (default 3), one combined run.
-Output:
-  - Comparison table on stdout (per-seed + cross-seed stability)
-  - ``benchmark/comparison_chart.png`` — store size + recall over time
-  - ``benchmark/RESULTS.md`` is written by ``write_results_md.py`` (kept
-    separate so the runner stays focused on producing numbers).
+Reuses the existing scenario generator and 3-seed methodology from
+Phase 3 — the only thing this script adds is more conditions.
 
 Run:
     python benchmark/run_benchmark.py
     python benchmark/run_benchmark.py --seeds 5
-    python benchmark/run_benchmark.py --fifo-max 500
 """
 
 from __future__ import annotations
 
 import argparse
-import random
 import sys
 import time
-from collections import deque
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
@@ -36,30 +36,32 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-import matplotlib
+import matplotlib  # noqa: E402
 
 matplotlib.use("Agg")  # headless rendering — no display required
-import matplotlib.pyplot as plt
+import matplotlib.pyplot as plt  # noqa: E402
 
-from lethe import (
+from lethe import (  # noqa: E402
     DecayConfig,
     HashFakeEmbedder,
     InMemoryBackend,
     MemoryStore,
     cosine_similarity,
 )
-from lethe.embeddings import Embedder
+from lethe.embeddings import Embedder  # noqa: E402
+from lethe.retention.fifo import FIFOPolicy  # noqa: E402
+from lethe.retention.lfu import LFUPolicy  # noqa: E402
+from lethe.retention.lifo import LIFOPolicy  # noqa: E402
+from lethe.retention.lru import LRUPolicy  # noqa: E402
+from lethe.retention.ttl import TTLPolicy  # noqa: E402
 
-from benchmark.simulate import (
+from benchmark.simulate import (  # noqa: E402
     Condition,
-    DayMetrics,
-    Fact,
-    Interaction,
     Scenario,
-    build_scenario,
+    build_scenario_with_workload,
     run_simulation,
 )
-from benchmark.metrics import (
+from benchmark.metrics import (  # noqa: E402
     FinalMetrics,
     StabilityReport,
     aggregate,
@@ -72,6 +74,7 @@ from benchmark.metrics import (
 # ---------------------------------------------------------------------------
 # Simulated clock for Lethe
 # ---------------------------------------------------------------------------
+
 
 class SimClock:
     """A clock that advances by 1 day per ``tick_day()`` call."""
@@ -87,39 +90,47 @@ class SimClock:
 
 
 # ---------------------------------------------------------------------------
-# Three conditions
+# Common Condition base
 # ---------------------------------------------------------------------------
 
-class LetheCondition:
-    """Wraps MemoryStore. Default config matches Phase 1+2 defaults
-    tuned for a 30-day window."""
 
-    name = "Lethe"
+class _MemoryStoreCondition:
+    """Wraps MemoryStore with a given retention policy. Used for the
+    four policy conditions below.
+    """
 
-    def __init__(self) -> None:
+    name: str = ""
+
+    def __init__(
+        self,
+        *,
+        policy,
+        capacity: int | None = None,
+        embedder_dim: int = 256,
+    ) -> None:
         self.clock = SimClock()
-        self.embedder: Embedder = HashFakeEmbedder(dim=256)
-        self.store = MemoryStore(
+        self.embedder: Embedder = HashFakeEmbedder(dim=embedder_dim)
+        kwargs: dict = dict(
             backend=InMemoryBackend(),
-            decay_config=DecayConfig(),
             embedder=self.embedder,
             clock=self.clock,
+            retention_policy=policy,
         )
+        if capacity is not None:
+            kwargs["capacity"] = capacity
+        self.store = MemoryStore(**kwargs)
 
     def remember(self, content: str, tags: Iterable[str]) -> str:
         item = self.store.remember(content, session_id="bench", tags=list(tags))
         return item.id
 
-    def recall(
-        self, query: str, k: int
-    ) -> tuple[list[tuple[str, str]], float]:
+    def recall(self, query: str, k: int) -> tuple[list[tuple[str, str]], float]:
         start = time.perf_counter()
         items = self.store.recall(query, k=k)
         elapsed_ms = (time.perf_counter() - start) * 1000.0
         return [(i.id, i.content) for i in items], elapsed_ms
 
     def tick_day(self, day: int) -> None:
-        # End-of-day maintenance: consolidate, then advance clock.
         self.store.consolidate()
         self.clock.advance_day()
 
@@ -130,18 +141,18 @@ class LetheCondition:
         return self.store.backend.get(item_id) is not None
 
 
-class NaiveCondition:
-    """No decay, no consolidation. Append on remember, scan on recall.
+# ---------------------------------------------------------------------------
+# Concrete conditions
+# ---------------------------------------------------------------------------
 
-    This is the "store everything forever" baseline that the spec
-    says Lethe must outperform on store size.
-    """
+
+class NaiveCondition:
+    """No retention: store everything, no maintenance."""
 
     name = "Naive"
 
     def __init__(self) -> None:
         self.embedder: Embedder = HashFakeEmbedder(dim=256)
-        # Each item: (id, content, embedding, tags)
         self._items: list[tuple[str, str, list[float], tuple[str, ...]]] = []
         self._next_id = 0
 
@@ -152,9 +163,7 @@ class NaiveCondition:
         self._items.append((item_id, content, emb, tuple(tags)))
         return item_id
 
-    def recall(
-        self, query: str, k: int
-    ) -> tuple[list[tuple[str, str]], float]:
+    def recall(self, query: str, k: int) -> tuple[list[tuple[str, str]], float]:
         if not self._items:
             return [], 0.0
         start = time.perf_counter()
@@ -177,68 +186,65 @@ class NaiveCondition:
         return any(i[0] == item_id for i in self._items)
 
 
-class FIFOCondition:
-    """Fixed-capacity ring: when full, drop the oldest item.
+class LetheCondition(_MemoryStoreCondition):
+    """ScoreDecay policy (default)."""
 
-    The naive FIFO strategy — drop oldest regardless of importance —
-    is the other baseline Lethe must beat on store size while
-    matching on recall.
-    """
+    name = "Lethe"
 
+    def __init__(self) -> None:
+        # Build a MemoryStore with ScoreDecayPolicy explicitly to match
+        # the rest of the policy conditions in shape.
+        from lethe.retention.score_decay import ScoreDecayPolicy
+
+        super().__init__(policy=ScoreDecayPolicy(DecayConfig()))
+
+
+class FIFOCondition(_MemoryStoreCondition):
     name = "FIFO"
 
-    def __init__(self, max_size: int = 500) -> None:
-        self.max_size = max_size
-        self.embedder: Embedder = HashFakeEmbedder(dim=256)
-        self._items: deque[tuple[str, str, list[float], tuple[str, ...]]] = deque()
-        self._next_id = 0
+    def __init__(self, capacity: int = 100) -> None:
+        super().__init__(policy=FIFOPolicy(), capacity=capacity)
 
-    def remember(self, content: str, tags: Iterable[str]) -> str:
-        self._next_id += 1
-        item_id = f"fifo-{self._next_id}"
-        emb = self.embedder.embed(content)
-        self._items.append((item_id, content, emb, tuple(tags)))
-        while len(self._items) > self.max_size:
-            self._items.popleft()
-        return item_id
 
-    def recall(
-        self, query: str, k: int
-    ) -> tuple[list[tuple[str, str]], float]:
-        if not self._items:
-            return [], 0.0
-        start = time.perf_counter()
-        q = self.embedder.embed(query)
-        scored = [
-            (cosine_similarity(q, emb), iid, content)
-            for iid, content, emb, _ in self._items
-        ]
-        scored.sort(key=lambda x: x[0], reverse=True)
-        elapsed_ms = (time.perf_counter() - start) * 1000.0
-        return [(iid, content) for _, iid, content in scored[:k]], elapsed_ms
+class LRUCondition(_MemoryStoreCondition):
+    name = "LRU"
 
-    def tick_day(self, day: int) -> None:
-        pass
+    def __init__(self, capacity: int = 100) -> None:
+        super().__init__(policy=LRUPolicy(), capacity=capacity)
 
-    def size(self) -> int:
-        return len(self._items)
 
-    def contains(self, item_id: str) -> bool:
-        return any(i[0] == item_id for i in self._items)
+class LFUCondition(_MemoryStoreCondition):
+    name = "LFU"
+
+    def __init__(self, capacity: int = 100) -> None:
+        super().__init__(policy=LFUPolicy(), capacity=capacity)
+
+
+class TTLCondition(_MemoryStoreCondition):
+    name = "TTL"
+
+    def __init__(self, max_age_seconds: float = 7 * 86_400) -> None:
+        super().__init__(policy=TTLPolicy(max_age_seconds=max_age_seconds))
+
+
+class LIFOCondition(_MemoryStoreCondition):
+    name = "LIFO"
+
+    def __init__(self, capacity: int = 100) -> None:
+        super().__init__(policy=LIFOPolicy(), capacity=capacity)
 
 
 # ---------------------------------------------------------------------------
 # Held-out evaluation
 # ---------------------------------------------------------------------------
 
+
 def held_out_eval(
     condition: Condition, scenario: Scenario, k: int = 5
 ) -> tuple[float, float, float]:
     """Ask every ground-truth question once more, post-simulation.
 
-    Returns (recall@1, recall@k, mean_latency_ms). Recall is
-    content-based: a hit means the expected fact's content is in
-    the top-k retrieved items.
+    Returns (recall@1, recall@k, mean_latency_ms).
     """
     r1 = 0
     rk = 0
@@ -263,26 +269,30 @@ def held_out_eval(
 # Chart
 # ---------------------------------------------------------------------------
 
-def make_chart(runs: list[FinalMetrics], output_path: Path) -> None:
-    """Two-panel chart: store size (left) and held-out recall (right).
+# Color palette for the conditions. Naive is intentionally muted
+# (it's the unbounded baseline); FIFO/LIFO get warm tones; Lethe gets
+# the accent green.
+_POLICY_COLORS = {
+    "Naive": "#8d99ae",
+    "FIFO": "#e76f51",
+    "LIFO": "#c97b63",
+    "LRU": "#e9c46a",
+    "LFU": "#f4a261",
+    "TTL": "#9b5de5",
+    "Lethe": "#2a9d8f",
+}
 
-    One line per condition, averaged across seeds. The chart is the
-    headline visual asset for the README.
-    """
+
+def make_chart(runs: list[FinalMetrics], output_path: Path) -> None:
+    """Two-panel chart: store size (left) + held-out recall (right)."""
     by_condition: dict[str, list[FinalMetrics]] = {}
     for r in runs:
         by_condition.setdefault(r.condition_name, []).append(r)
 
-    fig, (ax_size, ax_recall) = plt.subplots(1, 2, figsize=(12, 5))
+    fig, (ax_size, ax_recall) = plt.subplots(1, 2, figsize=(13, 5))
 
     days = sorted({r.days for r in runs})[0]
     x = list(range(1, days + 1))
-
-    colors = {
-        "Lethe": "#2a9d8f",
-        "Naive": "#e76f51",
-        "FIFO": "#e9c46a",
-    }
 
     for cond_name, cond_runs in by_condition.items():
         # Average store size per day across seeds.
@@ -292,38 +302,37 @@ def make_chart(runs: list[FinalMetrics], output_path: Path) -> None:
         ]
         means = [sum(s) / len(s) for s in series]
         ax_size.plot(
-            x, means,
+            x,
+            means,
             label=cond_name,
-            color=colors.get(cond_name, "#264653"),
+            color=_POLICY_COLORS.get(cond_name, "#264653"),
             linewidth=2,
         )
 
-        # Held-out recall: one number per run, not per day. Plot as
-        # a horizontal reference line.
         ho_recall = sum(r.held_out_recall_at_1 for r in cond_runs) / len(cond_runs)
         ax_recall.axhline(
             y=ho_recall,
-            label=f"{cond_name} (held-out R@1={ho_recall:.2f})",
-            color=colors.get(cond_name, "#264653"),
+            label=f"{cond_name} (R@1={ho_recall:.2f})",
+            color=_POLICY_COLORS.get(cond_name, "#264653"),
             linestyle="--",
         )
 
     ax_size.set_xlabel("Day")
     ax_size.set_ylabel("Store size (items)")
     ax_size.set_title("Memory store size over simulated time")
-    ax_size.legend(loc="best")
+    ax_size.legend(loc="best", fontsize=9)
     ax_size.grid(True, alpha=0.3)
 
-    ax_recall.set_xlabel("Day")
-    ax_recall.set_ylabel("Held-out recall@1")
+    ax_recall.set_xlabel("Policy")
+    ax_recall.set_ylabel("Held-out recall @ 1")
     ax_recall.set_title("Held-out retrieval accuracy")
     ax_recall.set_ylim(0, 1.05)
-    ax_recall.legend(loc="best")
+    ax_recall.legend(loc="lower right", fontsize=8)
     ax_recall.grid(True, alpha=0.3)
 
     fig.suptitle(
-        "Lethe vs Naive vs FIFO — 30-day synthetic agent session",
-        fontsize=14,
+        "Lethe vs retention policies — 30-day synthetic agent session",
+        fontsize=13,
         fontweight="bold",
     )
     fig.tight_layout()
@@ -335,22 +344,31 @@ def make_chart(runs: list[FinalMetrics], output_path: Path) -> None:
 # Main
 # ---------------------------------------------------------------------------
 
+
+def _build_conditions(capacity: int, ttl_max_age: float) -> list:
+    return [
+        NaiveCondition(),
+        FIFOCondition(capacity=capacity),
+        LRUCondition(capacity=capacity),
+        LFUCondition(capacity=capacity),
+        TTLCondition(max_age_seconds=ttl_max_age),
+        LIFOCondition(capacity=capacity),
+        LetheCondition(),
+    ]
+
+
 def run_one_seed(
-    seed: int, days: int, fifo_max: int
+    seed: int,
+    days: int,
+    capacity: int,
+    ttl_max_age: float,
+    workload: str = "default",
 ) -> list[FinalMetrics]:
-    """Run all three conditions on the same seed and return per-condition metrics."""
-    scenario = build_scenario(seed, days=days)
+    scenario = build_scenario_with_workload(seed, days=days, workload=workload)
     runs: list[FinalMetrics] = []
 
-    for condition in [
-        LetheCondition(),
-        NaiveCondition(),
-        FIFOCondition(max_size=fifo_max),
-    ]:
+    for condition in _build_conditions(capacity, ttl_max_age):
         per_day = run_simulation(condition, scenario)
-        # Snapshot id → ground-truth-fact mapping for accurate
-        # false-forget measurement. We do this by re-asking each
-        # question and checking if the top-1 is the expected id.
         ff_rate = measure_false_forget_rate(condition, scenario)
         ho_r1, ho_r5, ho_lat = held_out_eval(condition, scenario)
         runs.append(
@@ -368,93 +386,114 @@ def run_one_seed(
     return runs
 
 
+WORKLOADS = ["default", "durable_heavy", "recency_biased", "high_freq_skew"]
+
+
+def run_all_workloads(
+    seeds: int, days: int, capacity: int, ttl_max_age: float
+) -> dict[str, list[FinalMetrics]]:
+    """Run the benchmark across all four workloads and return per-workload runs."""
+    all_runs: dict[str, list[FinalMetrics]] = {}
+    for workload in WORKLOADS:
+        print(f"  workload={workload} ...", end=" ", flush=True)
+        runs: list[FinalMetrics] = []
+        for seed in range(1, seeds + 1):
+            runs.extend(run_one_seed(seed, days, capacity, ttl_max_age, workload))
+        all_runs[workload] = runs
+        print("done")
+    return all_runs
+
+
+def _stability_for(
+    workload: str, runs: list[FinalMetrics]
+) -> dict[str, StabilityReport]:
+    by_cond: dict[str, list[FinalMetrics]] = {}
+    for r in runs:
+        by_cond.setdefault(r.condition_name, []).append(r)
+
+    stab: dict[str, StabilityReport] = {}
+    for cond_name, cond_runs in by_cond.items():
+        for metric_name, values_fn in (
+            ("final_size", lambda runs: [r.final_size for r in runs]),
+            (
+                "held_out_recall_at_1",
+                lambda runs: [r.held_out_recall_at_1 for r in runs],
+            ),
+            (
+                "held_out_recall_at_5",
+                lambda runs: [r.held_out_recall_at_5 for r in runs],
+            ),
+            ("false_forget_rate", lambda runs: [r.false_forget_rate for r in runs]),
+            ("mean_latency_ms", lambda runs: [r.mean_latency_ms for r in runs]),
+        ):
+            key = f"{workload}.{cond_name}.{metric_name}"
+            stab[key] = stability_report(key, values_fn(cond_runs))
+    return stab
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Phase 3 benchmark: Lethe vs Naive vs FIFO"
+        description="Multi-policy benchmark: Naive vs FIFO/LRU/LFU/TTL/LIFO vs Lethe"
     )
+    parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument("--days", type=int, default=30)
     parser.add_argument(
-        "--seeds",
+        "--capacity",
         type=int,
-        default=3,
-        help="Number of random seeds to run (default: 3)",
+        default=100,
+        help="Capacity for FIFO/LRU/LFU/LIFO (default: 100)",
     )
     parser.add_argument(
-        "--days",
-        type=int,
-        default=30,
-        help="Number of simulated days per run (default: 30)",
+        "--ttl-max-age",
+        type=float,
+        default=7 * 86_400,
+        help="TTL max_age_seconds (default: 7 days)",
     )
     parser.add_argument(
-        "--fifo-max",
-        type=int,
-        default=500,
-        help="FIFO capacity in items (default: 500)",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path(__file__).parent / "comparison_chart.png",
-        help="Path for the output chart PNG",
+        "--output", type=Path, default=Path(__file__).parent / "comparison_chart.png"
     )
     args = parser.parse_args()
 
-    print(f"Running benchmark with {args.seeds} seeds, "
-          f"{args.days} days, fifo_max={args.fifo_max}")
+    print(
+        f"Running multi-policy benchmark: {args.seeds} seeds, "
+        f"{args.days} days, capacity={args.capacity}, "
+        f"ttl_max_age={args.ttl_max_age}s"
+    )
+    print(f"Workloads: {WORKLOADS}")
     print()
 
-    all_runs: list[FinalMetrics] = []
-    for seed in range(1, args.seeds + 1):
-        print(f"  seed={seed} ...", end=" ", flush=True)
-        runs = run_one_seed(seed, args.days, args.fifo_max)
-        all_runs.extend(runs)
-        print("done")
+    all_runs = run_all_workloads(
+        seeds=args.seeds,
+        days=args.days,
+        capacity=args.capacity,
+        ttl_max_age=args.ttl_max_age,
+    )
 
-    # Per-condition stability across seeds.
-    by_cond: dict[str, list[FinalMetrics]] = {}
-    for r in all_runs:
-        by_cond.setdefault(r.condition_name, []).append(r)
+    # Per-workload comparison tables and stability reports.
+    all_stability: dict[str, StabilityReport] = {}
+    for workload, runs in all_runs.items():
+        print(f"\n--- Workload: {workload} ---")
+        print_comparison_table(runs, {})
+        all_stability.update(_stability_for(workload, runs))
 
-    stability: dict[str, StabilityReport] = {}
-    for cond_name, cond_runs in by_cond.items():
-        stability[f"{cond_name}.final_size"] = stability_report(
-            f"{cond_name}.final_size",
-            [r.final_size for r in cond_runs],
-        )
-        stability[f"{cond_name}.held_out_recall_at_1"] = stability_report(
-            f"{cond_name}.held_out_recall_at_1",
-            [r.held_out_recall_at_1 for r in cond_runs],
-        )
-        stability[f"{cond_name}.false_forget_rate"] = stability_report(
-            f"{cond_name}.false_forget_rate",
-            [r.false_forget_rate for r in cond_runs],
-        )
-        stability[f"{cond_name}.mean_latency_ms"] = stability_report(
-            f"{cond_name}.mean_latency_ms",
-            [r.mean_latency_ms for r in cond_runs],
-        )
-
-    print_comparison_table(all_runs, stability)
-
-    # Save chart.
-    make_chart(all_runs, args.output)
-    print(f"\nChart saved to: {args.output}")
-
-    # Surface instability loudly — the user explicitly asked not to
-    # smooth this over.
-    unstable = [name for name, s in stability.items() if not s.stable]
+    # Surface instability loudly.
+    unstable = [name for name, s in all_stability.items() if not s.stable]
     if unstable:
         print("\n*** HEADLINE-INSTABILITY WARNING ***")
-        print("The following metrics were unstable across seeds "
-              "(coefficient of variation > 20%):")
-        for name in unstable:
-            s = stability[name]
+        print("Unstable metrics across seeds (CV > 20%):")
+        for name in sorted(unstable):
+            s = all_stability[name]
             print(
                 f"  {name}: mean={s.mean:.4f} std={s.std_dev:.4f} "
                 f"cv={s.coefficient_of_variation:.2%}"
             )
-        print("Run more seeds or accept that the claim is seed-sensitive.")
-        return 1
 
+    # Chart uses the default workload.
+    make_chart(all_runs["default"], args.output)
+    print(f"\nChart saved to: {args.output}")
+
+    if unstable:
+        return 1
     print("\nAll headline metrics stable across seeds. ✓")
     return 0
 

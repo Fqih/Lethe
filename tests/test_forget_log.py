@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from lethe.forget_log import ForgetLog, ForgetLogEntry, InMemoryForgetLog
+from lethe.forget_log import ForgetLogEntry, InMemoryForgetLog
 
 
 def _entry(

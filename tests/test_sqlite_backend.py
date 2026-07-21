@@ -9,7 +9,7 @@ use ``backend`` from ``conftest.py``.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -59,11 +59,13 @@ def _item(
 
 # ---------- ABC shape ----------
 
+
 def test_sqlite_backend_satisfies_storage_backend(backend):
     assert isinstance(backend, StorageBackend)
 
 
 # ---------- put / get ----------
+
 
 def test_put_then_get_roundtrips_full_item(backend):
     item = _item(
@@ -102,6 +104,7 @@ def test_put_then_get_preserves_cold_since_none(backend):
 
 # ---------- delete ----------
 
+
 def test_delete_removes_item(backend):
     backend.put(_item(id_="a"))
     backend.delete("a")
@@ -113,6 +116,7 @@ def test_delete_missing_is_idempotent(backend):
 
 
 # ---------- list / count ----------
+
 
 def test_list_all_returns_all_items(backend):
     backend.put(_item(id_="a"))
@@ -132,6 +136,7 @@ def test_count_tracks_size(backend):
 
 
 # ---------- persistence ----------
+
 
 def test_data_persists_across_instances(db_path):
     """The whole point of SQLite vs in-memory: durable across restarts."""
@@ -158,6 +163,7 @@ def test_creates_schema_on_construction(db_path):
 
 
 # ---------- embedding / tags serialization ----------
+
 
 def test_embedding_with_floats_roundtrips(backend):
     emb = [0.123456789, -0.987654321, 1e-10]

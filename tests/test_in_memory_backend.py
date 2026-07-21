@@ -33,6 +33,7 @@ def _item(id_: str, *, score: float = 0.5, content: str = "x") -> MemoryItem:
 
 # ---------- ABC shape ----------
 
+
 def test_in_memory_is_a_storage_backend():
     """Concrete implementations must satisfy the ABC."""
     backend: StorageBackend = InMemoryBackend()
@@ -46,6 +47,7 @@ def test_storage_backend_cannot_be_instantiated_directly():
 
 
 # ---------- put / get ----------
+
 
 def test_put_then_get_roundtrips():
     backend = InMemoryBackend()
@@ -71,6 +73,7 @@ def test_put_is_upsert():
 
 # ---------- delete ----------
 
+
 def test_delete_removes_item():
     backend = InMemoryBackend()
     backend.put(_item("a"))
@@ -85,6 +88,7 @@ def test_delete_missing_is_idempotent():
 
 
 # ---------- list_all / count ----------
+
 
 def test_list_all_empty_for_fresh_backend():
     backend = InMemoryBackend()

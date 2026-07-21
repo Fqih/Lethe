@@ -19,12 +19,10 @@ benchmark surfaces it rather than smoothing.
 
 from __future__ import annotations
 
-import math
 import statistics
 from dataclasses import dataclass, field
-from typing import Iterable
 
-from benchmark.simulate import DayMetrics, Fact, Scenario, Condition
+from benchmark.simulate import DayMetrics, Scenario, Condition
 
 
 @dataclass
@@ -98,9 +96,7 @@ def aggregate(
     )
 
 
-def measure_false_forget_rate(
-    condition: Condition, scenario: Scenario
-) -> float:
+def measure_false_forget_rate(condition: Condition, scenario: Scenario) -> float:
     """Fraction of durable facts no longer retrievable at end-of-run.
 
     We measure "still remembered" by asking each ground-truth
@@ -127,6 +123,7 @@ def measure_false_forget_rate(
 # Cross-seed aggregation
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class StabilityReport:
     """Per-metric mean and std-dev across seeds, with stability flag.
@@ -145,9 +142,7 @@ class StabilityReport:
     stable: bool
 
 
-def stability_report(
-    metric_name: str, values: list[float]
-) -> StabilityReport:
+def stability_report(metric_name: str, values: list[float]) -> StabilityReport:
     """Compute mean / std_dev / stability flag for one metric."""
     if not values:
         return StabilityReport(
@@ -183,9 +178,11 @@ def print_comparison_table(
     """
     print()
     print("=" * 88)
-    print(f"{'Condition':<12} {'Seed':<6} {'Final':<8} "
-          f"{'Recall@1':<10} {'Recall@5':<10} "
-          f"{'HO R@1':<8} {'Latency':<10} {'FalseForget':<12}")
+    print(
+        f"{'Condition':<12} {'Seed':<6} {'Final':<8} "
+        f"{'Recall@1':<10} {'Recall@5':<10} "
+        f"{'HO R@1':<8} {'Latency':<10} {'FalseForget':<12}"
+    )
     print("-" * 88)
     for r in runs:
         print(

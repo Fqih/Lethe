@@ -8,10 +8,6 @@ have lower scores than reinforced ones after simulated time passes."
 
 from __future__ import annotations
 
-import math
-from datetime import timedelta
-
-import pytest
 
 from lethe.store import MemoryStore
 
@@ -103,7 +99,9 @@ def test_store_grows_and_shrinks_through_lifecycle(fake_clock):
     store = MemoryStore(clock=fake_clock)
 
     # 1. Capture a low-value remark.
-    item = store.remember("oh, by the way, it's raining", session_id="s1", tags=["remark"])
+    item = store.remember(
+        "oh, by the way, it's raining", session_id="s1", tags=["remark"]
+    )
     assert store.stats()["total"] == 1
 
     # 2. Fast-forward ten half-lives — score should floor at zero.

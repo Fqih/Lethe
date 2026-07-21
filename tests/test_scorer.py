@@ -24,6 +24,7 @@ from lethe.scorer import (
 
 # ---------- initial_score ----------
 
+
 def test_initial_score_with_zero_components_is_zero():
     cfg = DecayConfig()
     assert initial_score(0.0, 0.0, 0.0, cfg) == 0.0
@@ -55,6 +56,7 @@ def test_initial_score_uses_config_weights():
 
 
 # ---------- mark_important ----------
+
 
 def _item(score: float) -> MemoryItem:
     return MemoryItem(
@@ -92,6 +94,7 @@ def test_mark_important_returns_new_item_not_mutate():
 
 
 # ---------- reinforce (retrieval-time) ----------
+
 
 def test_reinforce_uses_relevance_to_scale_bump():
     cfg = DecayConfig(reinforcement_rate=0.2)
@@ -132,6 +135,7 @@ def test_reinforce_returns_new_item():
 
 
 # ---------- source_signal_for_tags (heuristic) ----------
+
 
 def test_source_signal_prefers_explicit_facts():
     """A memory tagged as 'fact' should outrank a free-form remark."""

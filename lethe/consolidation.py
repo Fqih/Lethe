@@ -61,6 +61,7 @@ def plan_promotions(
     *,
     now: datetime,
     config: DecayConfig,
+    score_fn: "callable | None" = None,
 ) -> ConsolidationPlan:
     """Propose tier transitions from ``short_term`` to ``long_term``.
 
@@ -69,12 +70,22 @@ def plan_promotions(
     raw ``importance_score`` — is what keeps promotion honest: a
     long-forgotten but originally-promising item should NOT be
     promoted just because it once mattered.
+
+    If ``score_fn`` is provided, it is used instead of
+    ``decay_score(item, now, config)``. ``None`` from ``score_fn``
+    (a policy without a continuous score) skips the item — see
+    DESIGN2.md §7.
     """
     updates: list[tuple[MemoryItem, MemoryItem]] = []
     for item in items:
         if item.tier != "short_term":
             continue
-        score = decay_score(item, now=now, config=config)
+        if score_fn is not None:
+            score = score_fn(item, now)
+            if score is None:
+                continue
+        else:
+            score = decay_score(item, now=now, config=config)
         if score >= config.promote_threshold:
             updates.append((item, item.with_updates(tier="long_term")))
     return ConsolidationPlan(updates=updates)
@@ -85,22 +96,30 @@ def plan_demotions(
     *,
     now: datetime,
     config: DecayConfig,
+    score_fn: "callable | None" = None,
 ) -> ConsolidationPlan:
     """Propose tier transitions from ``long_term`` to ``cold``.
 
     An item is demoted when its decayed score drops below
     ``forget_threshold``. The new item carries ``cold_since=now`` so
     the cold-expiry planner can age it correctly.
+
+    If ``score_fn`` is provided, it is used instead of
+    ``decay_score(item, now, config)``. ``None`` from ``score_fn``
+    skips the item.
     """
     updates: list[tuple[MemoryItem, MemoryItem]] = []
     for item in items:
         if item.tier != "long_term":
             continue
-        score = decay_score(item, now=now, config=config)
+        if score_fn is not None:
+            score = score_fn(item, now)
+            if score is None:
+                continue
+        else:
+            score = decay_score(item, now=now, config=config)
         if score < config.forget_threshold:
-            updates.append(
-                (item, item.with_updates(tier="cold", cold_since=now))
-            )
+            updates.append((item, item.with_updates(tier="cold", cold_since=now)))
     return ConsolidationPlan(updates=updates)
 
 

@@ -56,6 +56,7 @@ ClockCallable = Callable[[], datetime]
 # Parametrized backend fixture
 # ---------------------------------------------------------------------------
 
+
 def _sqlite_backend_factory(tmp_path: Path) -> Iterator[SQLiteBackend]:
     """Yield a fresh SQLiteBackend in a tmp file, closed on teardown."""
     path = tmp_path / "lethe_test.db"

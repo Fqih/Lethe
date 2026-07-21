@@ -9,8 +9,7 @@ and write back through the backend.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from datetime import datetime, timezone
 
 import pytest
 
@@ -22,6 +21,7 @@ from lethe.store import MemoryStore
 
 
 # ---------- remember ----------
+
 
 def test_remember_assigns_id_and_stores_item(fake_clock):
     store = MemoryStore(clock=fake_clock)
@@ -66,7 +66,9 @@ def test_remember_starts_in_short_term_tier(fake_clock):
 
 def test_remember_records_session_id_and_tags(fake_clock):
     store = MemoryStore(clock=fake_clock)
-    item = store.remember("x", session_id="session-42", tags=["fact", "explicit_feedback"])
+    item = store.remember(
+        "x", session_id="session-42", tags=["fact", "explicit_feedback"]
+    )
     assert item.source_session_id == "session-42"
     assert item.tags == ["fact", "explicit_feedback"]
 
@@ -85,6 +87,7 @@ def test_remember_initial_last_accessed_equals_created_at(fake_clock):
 
 
 # ---------- recall ----------
+
 
 def test_recall_returns_top_k_by_similarity(fake_clock):
     store = MemoryStore(clock=fake_clock)
@@ -109,7 +112,7 @@ def test_recall_reinforces_retrieved_items(fake_clock):
     item = store.remember("client's fiscal year ends in March", session_id="s1")
     before = store.backend.get(item.id)
 
-    results = store.recall("fiscal year", k=1)
+    store.recall("fiscal year", k=1)
 
     after = store.backend.get(item.id)
     assert after.importance_score >= before.importance_score
@@ -141,6 +144,7 @@ def test_recall_returns_items_in_score_relevance_order(fake_clock):
 
 # ---------- mark_important ----------
 
+
 def test_mark_important_boosts_score(fake_clock):
     store = MemoryStore(clock=fake_clock)
     item = store.remember("x", session_id="s1", tags=["remark"])
@@ -171,6 +175,7 @@ def test_mark_important_default_boost_is_sane(fake_clock):
 
 # ---------- stats ----------
 
+
 def test_stats_empty_store_returns_zeros(fake_clock):
     store = MemoryStore(clock=fake_clock)
     assert store.stats() == {"short_term": 0, "long_term": 0, "cold": 0, "total": 0}
@@ -179,7 +184,7 @@ def test_stats_empty_store_returns_zeros(fake_clock):
 def test_stats_counts_by_tier(fake_clock):
     store = MemoryStore(clock=fake_clock)
     a = store.remember("a", session_id="s1")
-    b = store.remember("b", session_id="s1")
+    store.remember("b", session_id="s1")
     c = store.remember("c", session_id="s1")
     # Manually retier two items to exercise the count
     store.backend.put(a.with_updates(tier="long_term"))
@@ -191,10 +196,13 @@ def test_stats_counts_by_tier(fake_clock):
 
 # ---------- injection ----------
 
+
 def test_store_uses_provided_backend():
     """A custom backend should be used as-is."""
     backend = InMemoryBackend()
-    store = MemoryStore(backend=backend, clock=lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
+    store = MemoryStore(
+        backend=backend, clock=lambda: datetime(2026, 1, 1, tzinfo=timezone.utc)
+    )
     store.remember("x", session_id="s1")
     assert backend.count() == 1
 
@@ -215,6 +223,7 @@ def test_clock_defaults_to_real_datetime_when_not_provided():
 
 
 # ---------- backend string factory (ergonomic shortcut) ----------
+
 
 def test_backend_string_memory_resolves_to_in_memory():
     """The string 'memory' is shorthand for the in-memory backend."""

@@ -42,7 +42,9 @@ class MemoryItem:
     content: str
     embedding: list[float] = field(default_factory=list)
     created_at: datetime = field(default_factory=lambda: datetime.fromtimestamp(0))
-    last_accessed_at: datetime = field(default_factory=lambda: datetime.fromtimestamp(0))
+    last_accessed_at: datetime = field(
+        default_factory=lambda: datetime.fromtimestamp(0)
+    )
     access_count: int = 0
     importance_score: float = 0.0
     source_session_id: str = ""
@@ -88,4 +90,3 @@ class MemoryItem:
         runs on the new instance.
         """
         return replace(self, **changes)
-        

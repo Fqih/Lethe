@@ -26,6 +26,7 @@ from lethe.memory_item import MemoryItem
 # Initial score (DESIGN.md §6, "Score")
 # ---------------------------------------------------------------------------
 
+
 def initial_score(
     recency_bias: float,
     source_signal: float,
@@ -90,6 +91,7 @@ def source_signal_for_tags(tags: Iterable[str]) -> float:
 # mark_important (DESIGN.md §7 API)
 # ---------------------------------------------------------------------------
 
+
 def mark_important(
     item: MemoryItem,
     *,
@@ -114,6 +116,7 @@ def mark_important(
 # ---------------------------------------------------------------------------
 # reinforce (DESIGN.md §6, "Reinforcement on retrieval")
 # ---------------------------------------------------------------------------
+
 
 def reinforce(
     item: MemoryItem,
