@@ -238,11 +238,7 @@ def print_comparison_table(
     for name in sorted(stability):
         s = stability[name]
         marker = "✓" if s.stable else "✗ UNSTABLE"
-        range_str = (
-            f"[{s.min_value:.4f}, {s.max_value:.4f}]"
-            if s.values
-            else "—"
-        )
+        range_str = f"[{s.min_value:.4f}, {s.max_value:.4f}]" if s.values else "—"
         print(
             f"  {name:<32} mean={s.mean:>8.4f}  median={s.median:>8.4f}  "
             f"std={s.std_dev:>8.4f}  cv={s.coefficient_of_variation:>6.2%}  "

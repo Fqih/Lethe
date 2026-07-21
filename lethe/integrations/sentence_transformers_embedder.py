@@ -42,7 +42,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from lethe.embeddings import Embedder
 
 if TYPE_CHECKING:
     from sentence_transformers import SentenceTransformer  # noqa: F401

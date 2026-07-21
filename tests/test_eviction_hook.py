@@ -107,14 +107,21 @@ def test_hook_fires_in_registration_order():
         # Advance clock so each item has a distinct created_at —
         # otherwise LIFO/FIFO tie-break on UUIDs is non-deterministic.
         import time
+
         time.sleep(0.001)
     fifo_store.consolidate()
 
     # 5 captures, capacity 1 → 4 evictions × 3 hooks = 12 fires,
     # in registration order.
-    assert order == [
-        "first", "second", "third",
-    ] * 4
+    assert (
+        order
+        == [
+            "first",
+            "second",
+            "third",
+        ]
+        * 4
+    )
 
 
 def test_hook_receives_same_entry_as_forget_log():

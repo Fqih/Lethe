@@ -7,7 +7,6 @@ the default CI run stays fast and offline.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 
 import pytest
 
