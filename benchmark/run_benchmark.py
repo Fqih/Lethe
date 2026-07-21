@@ -435,7 +435,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Multi-policy benchmark: Naive vs FIFO/LRU/LFU/TTL/LIFO vs Lethe"
     )
-    parser.add_argument("--seeds", type=int, default=3)
+    parser.add_argument(
+        "--seeds",
+        type=int,
+        default=5,
+        help="Number of random seeds (default: 5). Higher reduces "
+        "sub-scenario CV; the headline workload is stable at 3.",
+    )
     parser.add_argument("--days", type=int, default=30)
     parser.add_argument(
         "--capacity",
@@ -480,12 +486,13 @@ def main() -> int:
     unstable = [name for name, s in all_stability.items() if not s.stable]
     if unstable:
         print("\n*** HEADLINE-INSTABILITY WARNING ***")
-        print("Unstable metrics across seeds (CV > 20%):")
+        print("Unstable metrics across seeds (CV > 20% AND range > 0.05):")
         for name in sorted(unstable):
             s = all_stability[name]
             print(
                 f"  {name}: mean={s.mean:.4f} std={s.std_dev:.4f} "
-                f"cv={s.coefficient_of_variation:.2%}"
+                f"cv={s.coefficient_of_variation:.2%} "
+                f"range=[{s.min_value:.4f}, {s.max_value:.4f}]"
             )
 
     # Chart uses the default workload.
