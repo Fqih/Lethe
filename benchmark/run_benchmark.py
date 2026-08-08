@@ -1,8 +1,13 @@
-"""Multi-policy benchmark runner (Phase 3 + DESIGN2.md §9).
+"""Multi-policy benchmark runner (Phase 3 + DESIGN2.md §9 + post-0.1.1 stress).
 
-Compares every registered retention policy on the same synthetic
-30-day session, across multiple seeds. Output: comparison table on
-stdout, stability report, and ``benchmark/comparison_chart.png``.
+Compares every registered retention policy on a synthetic 365-day
+session, across 5 workloads and 10 seeds. Output: comparison table
+on stdout, stability report, and ``benchmark/comparison_chart.png``.
+
+The 30-day, 3-seed, 4-workload run that produced the 0.1.1 numbers
+is still available via the ``--days`` and ``--seeds`` flags. The
+default 365-day stress run is more rigorous but takes ~10-15 minutes
+locally.
 
 Conditions tested:
   1. **Naive**   — store everything, no retention policy. Baseline.
@@ -14,12 +19,21 @@ Conditions tested:
   6. **LIFO**    — newest-captured-first, capacity 100.
   7. **Lethe**   — score-decay with consolidation (default policy).
 
-Reuses the existing scenario generator and 3-seed methodology from
-Phase 3 — the only thing this script adds is more conditions.
+Workloads tested (one scenario per workload, all seeds × all policies):
+  1. default         — 2-4 random questions per day
+  2. durable_heavy   — every fact queried every day
+  3. recency_biased  — queries focus on what was just captured
+  4. high_freq_skew  — one fact queried 10×/day
+  5. bursty          — 10% of days are burst days with 50 captures +
+                       10 questions; rest are normal days. Stress
+                       workload introduced after 0.1.1 to push
+                       capacity-based policies into real overflow
+                       pressure over a longer time horizon.
 
 Run:
-    python benchmark/run_benchmark.py
-    python benchmark/run_benchmark.py --seeds 5
+    python benchmark/run_benchmark.py                 # 365-day, 10-seed, 5-workload
+    python benchmark/run_benchmark.py --days 30       # 0.1.1-style fast run
+    python benchmark/run_benchmark.py --seeds 20      # max-stability 365-day run
 """
 
 from __future__ import annotations
@@ -331,7 +345,8 @@ def make_chart(runs: list[FinalMetrics], output_path: Path) -> None:
     ax_recall.grid(True, alpha=0.3)
 
     fig.suptitle(
-        "Lethe vs retention policies — 30-day synthetic agent session",
+        "Lethe vs retention policies — "
+        f"{days}-day synthetic agent session",
         fontsize=13,
         fontweight="bold",
     )
@@ -386,7 +401,13 @@ def run_one_seed(
     return runs
 
 
-WORKLOADS = ["default", "durable_heavy", "recency_biased", "high_freq_skew"]
+WORKLOADS = [
+    "default",
+    "durable_heavy",
+    "recency_biased",
+    "high_freq_skew",
+    "bursty",
+]
 
 
 def run_all_workloads(
@@ -438,11 +459,12 @@ def main() -> int:
     parser.add_argument(
         "--seeds",
         type=int,
-        default=5,
-        help="Number of random seeds (default: 5). Higher reduces "
-        "sub-scenario CV; the headline workload is stable at 3.",
+        default=10,
+        help="Number of random seeds (default: 10). 10 was chosen for "
+        "the 365-day stress run to keep CV under 15% on the "
+        "headline metrics. The 0.1.1 fast run used 5.",
     )
-    parser.add_argument("--days", type=int, default=30)
+    parser.add_argument("--days", type=int, default=365)
     parser.add_argument(
         "--capacity",
         type=int,

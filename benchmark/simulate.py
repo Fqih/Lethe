@@ -331,10 +331,22 @@ def _generate_day1(rng: random.Random) -> list[Interaction]:
     return day1
 
 
-def _captures_today(rng: random.Random) -> list[Interaction]:
-    """3-6 captures per day: mix of noise and occasional durable recapture."""
+def _captures_today(rng: random.Random, workload: str = "default") -> list[Interaction]:
+    """3-6 captures per day normally, 50 on "burst days" in the bursty workload.
+
+    The 30-day benchmark uses 3-6 captures/day → ~150 stable captures in
+    a month. The 365-day stress benchmark uses the same normal rate most
+    days, but ~10% of days are "burst days" with 50 captures. That
+    ratio is the right one to push capacity-based policies (FIFO/LRU/
+    LFU/LIFO at capacity=100) into real overflow pressure without
+    making the typical day unnaturally busy.
+    """
     out: list[Interaction] = []
-    for _ in range(rng.randint(3, 6)):
+    if workload == "bursty" and rng.random() < 0.10:
+        n_captures = 50
+    else:
+        n_captures = rng.randint(3, 6)
+    for _ in range(n_captures):
         if rng.random() < 0.25:
             fact = rng.choice(FACTS)
             out.append(
@@ -363,6 +375,9 @@ def _recall_questions_for(
       - "durable_heavy":  every fact is queried every day
       - "recency_biased": queries focus on the most-recently-captured
       - "high_freq_skew": one deterministic fact is queried 10× per day
+      - "bursty":         2-4 normal questions, 10 on burst days
+                           (a burst day is one with >10 captures;
+                           the schedule is driven by _captures_today)
     """
     out: list[Interaction] = []
     if workload == "default":
@@ -394,6 +409,15 @@ def _recall_questions_for(
                             "recall", fact.question, (), expected_fact_id=fact.id
                         )
                     )
+    elif workload == "bursty":
+        # Burst day is detected by capture count from _captures_today.
+        # Normal days: 2-4 questions; burst days: 10 questions.
+        n_questions = 10 if len(today_captures) > 10 else rng.randint(2, 4)
+        for _ in range(n_questions):
+            fact = rng.choice(FACTS)
+            out.append(
+                Interaction("recall", fact.question, (), expected_fact_id=fact.id)
+            )
     elif workload == "high_freq_skew":
         hot_fact = FACTS[seed % len(FACTS)]  # deterministic hot fact
         for _ in range(10):
@@ -426,7 +450,7 @@ def build_scenario_with_workload(
 ) -> Scenario:
     """Generate a scenario with a specific access pattern.
 
-    Workloads (DESIGN2.md §9):
+    Workloads (DESIGN2.md §9 + post-0.1.1 stress workload):
       - ``"default"``        — aggregate benchmark scenario.
       - ``"durable_heavy"``  — every fact is queried multiple times
                                every day; high reinforcement of durable facts.
@@ -435,11 +459,16 @@ def build_scenario_with_workload(
                                in the first few days.
       - ``"high_freq_skew"`` — one fact gets queried far more often than
                                the others; tests inertia of LFU vs FIFO.
+      - ``"bursty"``         — 10% of days are burst days with 50
+                               captures + 10 recall questions; the rest
+                               are normal days. Pushes capacity-based
+                               policies into real overflow pressure.
+                               Designed for the 365-day stress run.
     """
     rng = random.Random(seed)
     schedule: list[list[Interaction]] = [_generate_day1(rng)]
     for _ in range(2, days + 1):
-        captures = _captures_today(rng)
+        captures = _captures_today(rng, workload)
         questions = _recall_questions_for(rng, workload, captures, seed)
         day = captures + questions
         rng.shuffle(day)
