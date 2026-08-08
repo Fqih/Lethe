@@ -116,29 +116,7 @@ demotes low-signal items out of the hot index.
 Each policy's marker position reflects the *combined* efficiency/quality
 trade-off: lower-left is better (smaller index, fewer forgotten facts).
 
-```
-                  False-forget rate
-                  0.10   0.20   0.30   0.40   0.50   0.60   0.70   0.80   0.90
-                  ┌──────┬──────┬──────┬──────┬──────┬──────┬──────┬──────┐
-Final store size  │                                                          │
-                  │                                                          │
-       30  ────── │                          ★ TTL (32, 0.75)                 │
-                  │                                                          │
-       90  ────── │                                                          │
-                  │                                                          │
-      100  ────── │   ★ LIFO (100, 0.20)  ★ LFU    ★ FIFO    ★ LRU         │
-                  │    ★ Lethe (1068, 0.21) (100,    (100,      (100,        │
-                  │                                  0.21)      0.51)        │
-                  │                                               0.41)     │
-                  │                                                          │
-     1000  ────── │                                                          │
-                  │                                                          │
-     1068  ────── │  ★ Lethe (1068, 0.21)                                   │
-                  │                                                          │
-     1677  ────── │  ★ Naive (1677, 0.20)                                   │
-                  │                                                          │
-                  └──────┴──────┴──────┴──────┴──────┴──────┴──────┴──────┘
-```
+![Store-size vs false-forget scatter for the 365-day aggregate workload](benchmark/size_vs_false_forget_365.png)
 
 Reading the chart:
 - **Lower-left is better**. TTL is the worst (high false-forget despite smallest index). FIFO is the worst bounded policy on this workload.
@@ -296,7 +274,8 @@ library, not a service: there's no GUI here.
 
 Early and still rough in places. Built to explore what selective memory could
 look like for long-running agents, not a hardened production library yet.
-Issues and PRs welcome.
+Issues and PRs welcome. See [CHANGELOG.md](CHANGELOG.md) for what changed
+between releases.
 
 ## Which policy should I use?
 
